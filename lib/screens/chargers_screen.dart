@@ -85,7 +85,7 @@ class _ChargersScreenState extends State<ChargersScreen> {
       ),
     );
     if (ok == true && name.text.trim().isNotEmpty && owner.text.trim().isNotEmpty) {
-      widget.store.addCard(name.text, owner.text, kind);
+      widget.store.addCard(name.text, owner.text, kind, scannedUid: scannedUid);
       if (scannedUid != null) setState(() => pendingDemoScans.remove(scannedUid));
     } else if (ok == true && mounted) {
       demoToast(context, 'Kartenname und Nutzername sind Pflichtfelder');
