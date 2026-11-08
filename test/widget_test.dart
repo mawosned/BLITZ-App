@@ -7,6 +7,7 @@ import 'package:blitz_app/screens/chargers_screen.dart';
 import 'package:blitz_app/screens/onboarding_screen.dart';
 import 'package:blitz_app/models/demo_store.dart';
 import 'package:blitz_app/services/session_exports.dart';
+import 'package:blitz_app/services/rfid_exports.dart';
 
 void main() {
   test('session history numbers, RFID owners and exports agree', () {
@@ -28,6 +29,21 @@ void main() {
       containsAll(['Nutzer', 'RFID', 'Dauer (Minuten)', 'Energie (kWh)']));
     expect(rows.first[3], 'Anna Berger');
     expect(rows.first[4], '04C9D12E3');
+    store.dispose();
+  });
+
+  test('RFID export preserves user names and scopes by charger', () {
+    final store = BlitzDemoStore();
+    final cards = store.rfids.where(
+      (item) => item.chargePointId == store.activeChargerId).toList();
+    final csv = RfidExportService.csvText(cards, store);
+    expect(csv, contains('Nutzername'));
+    expect(csv, contains('RFID-UID'));
+    expect(csv, contains('Anna Berger'));
+    expect(csv, contains('04C9D12E3'));
+    store.selectCharger('BLITZ-22-GARAGE');
+    expect(store.rfids.where(
+      (item) => item.chargePointId == store.activeChargerId), isEmpty);
     store.dispose();
   });
 
