@@ -34,8 +34,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (stage < 10) setState(() => stage++);
   }
   void previous() {
-    if (stage > 0) setState(() => stage--);
-    else Navigator.of(context).pop();
+    if (stage > 0) {
+      setState(() => stage--);
+    } else {
+      Navigator.of(context).pop();
+    }
   }
   void chooseDevice(String name) {
     setState(() {
@@ -98,7 +101,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           const SizedBox(height: 22),
           _body(),
         ]),
-      )),
+      ),
       if (stage >= 3) Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
         child: SizedBox(width: double.infinity, child: BButton(
