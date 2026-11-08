@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import '../services/session_exports.dart';
 import '../models/demo_store.dart';
 import '../ui/brand.dart';
 
@@ -52,25 +52,25 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
   }
 
-  Future<void> copyCsv() async {
-    final b = StringBuffer('\uFEFFDatum;Uhrzeit;Wallbox;Nutzer;RFID;Dauer_Minuten;kWh;Kosten_EUR\r\n');
-    for (final s in results) {
-      final name = widget.store.chargers.firstWhere(
-        (c) => c.id == s.chargerId,
-        orElse: () => widget.store.chargers.first).name;
-      String quote(String value) => '"' + value.replaceAll('"', '""') + '"';
-      b.write([germanDate(s.date), s.date.hour.toString().padLeft(2, '0') + ':' +
-          s.date.minute.toString().padLeft(2, '0'),
-        name, s.user, s.tag, s.durationMinutes.toString(),
-        s.kwh.toStringAsFixed(3).replaceAll('.', ','),
-        (s.kwh * widget.store.tariff).toStringAsFixed(2).replaceAll('.', ','),
-      ].map(quote).join(';') + '\r\n');
+  Future<void> exportCsv() async {
+    try {
+      await SessionExportService.csv(results, widget.store);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('CSV-Export fehlgeschlagen. Bitte erneut versuchen.')));
+      }
     }
-    await Clipboard.setData(ClipboardData(text: b.toString()));
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Gefilterte Demo-CSV mit Nutzer und RFID kopiert. '
-          'Datei-Download folgt mit dem Exportmodul.')));
+  }
+
+  Future<void> exportXlsx() async {
+    try {
+      await SessionExportService.xlsx(results, widget.store);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('XLSX-Export fehlgeschlagen. Bitte erneut versuchen.')));
+      }
     }
   }
 
@@ -216,14 +216,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
       Row(children: [
         Expanded(child: Text('Alle Ladevorgänge (' + displayedCount.toString() + ')',
           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800))),
-        TextButton.icon(onPressed: copyCsv,
+        TextButton.icon(onPressed: exportCsv,
           icon: const Icon(Icons.download_outlined, size: 14),
           label: const Text('CSV', style: TextStyle(fontSize: 10))),
         const SizedBox(width: 5),
         BButton(label: 'XLSX', icon: Icons.table_chart,
-          onPressed: () => demoToast(context,
-            'XLSX-Dateiexport folgt, CSV enthält bereits alle Filter und Nutzer'),
-          compact: true),
+          onPressed: exportXlsx, compact: true),
       ]),
       const SizedBox(height: 8),
       BCard(padding: EdgeInsets.zero,
@@ -238,8 +236,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ]),
       ),
       const SizedBox(height: 13),
-      const BNotice('Demo-Sessions: CSV kann kopiert werden. Live-Daten und Excel-Datei-Download '
-        'werden später über die API ergänzt.'),
+      const BNotice('Die Demo-Exporte verwenden nur angezeigte, gefilterte Daten. '
+        'Echte Ladesessions werden später sicher vom Backend geladen.'),
     ]);
   }
 
