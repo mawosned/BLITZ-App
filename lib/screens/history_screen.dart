@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../services/session_exports.dart';
 import '../models/demo_store.dart';
@@ -78,11 +79,24 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget build(BuildContext context) {
     final matches = results;
     final total = matches.fold<double>(0, (sum, s) => sum + s.kwh);
-    final demoOriginal = period == 1 && range == null &&
-        charger.isEmpty && user.isEmpty && tag.isEmpty;
-    final displayedEnergy = demoOriginal ? 561.0 : total;
-    final displayedCount = demoOriginal ? 32 : matches.length;
+    final displayedEnergy = total;
+    final displayedCount = matches.length;
     final displayedPrice = displayedEnergy * widget.store.tariff;
+    final anchor = widget.store.sessions.isEmpty
+        ? DateTime.now() : widget.store.sessions.first.date;
+    final chartFrom = range?.start ?? anchor.subtract(
+      Duration(days: period == 0 ? 6 : period == 1 ? 29 : 364));
+    final chartTo = range?.end ?? anchor;
+    final spanSeconds = math.max(1,
+      chartTo.difference(chartFrom).inSeconds + 86400);
+    final bucketTotals = List<double>.filled(20, 0);
+    for (final session in matches) {
+      final position = session.date.difference(chartFrom).inSeconds;
+      final index = (position / spanSeconds * bucketTotals.length)
+          .floor().clamp(0, bucketTotals.length - 1);
+      bucketTotals[index] += session.kwh;
+    }
+    final maxBucket = bucketTotals.fold<double>(0, math.max);
     return ListView(padding: const EdgeInsets.fromLTRB(7, 14, 7, 30), children: [
       const BHeading('Verlauf', subtitle: 'Ladevorgänge und Energie'),
       const SizedBox(height: 13),
@@ -161,7 +175,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         Expanded(child: BCard(child: Column(
           crossAxisAlignment: CrossAxisAlignment.start, children: [
             StatLabel('Kosten',
-              (demoOriginal ? 179.53 : displayedPrice).toStringAsFixed(2).replaceAll('.', ','),
+              displayedPrice.toStringAsFixed(2).replaceAll('.', ','),
               unit: ' €', big: true),
             const SizedBox(height: 3),
             Text(widget.store.tariff.toStringAsFixed(2).replaceAll('.', ',') +
@@ -191,25 +205,34 @@ class _HistoryScreenState extends State<HistoryScreen> {
         SizedBox(height: 140, child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            for (final n in const [38,7,29,56,52,32,85,22,35,29,30,43,29,12,50,31,43,29,14,10])
+            for (final totalKwh in bucketTotals)
               Expanded(child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Container(
-                  height: n.toDouble() + 5,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 240),
+                  height: maxBucket <= 0 ? 3 :
+                    math.max(3, totalKwh / maxBucket * 122),
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(begin: Alignment.topCenter,
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Color(0xFF1A9F8A), Color(0xFF0B675B)]),
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                      colors: [Color(0xFF1AB99B), Color(0xFF096454)]),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(4)),
                   ),
                 ),
               )),
           ],
         )),
-        const SizedBox(height: 8),
+        const SizedBox(height: 9),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          for (final d in const ['10.10.', '16.10.', '18.10.', '25.10.', '01.11.', '07.11.'])
-            Text(d, style: TextStyle(fontSize: 8, color: BlitzStyle.muted(context))),
+          Text(germanDate(chartFrom).substring(0, 6),
+            style: TextStyle(fontSize: 8, color: BlitzStyle.muted(context))),
+          Text('Energie: ' +
+            total.toStringAsFixed(1).replaceAll('.', ',') + ' kWh',
+            style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
+          Text(germanDate(chartTo).substring(0, 6),
+            style: TextStyle(fontSize: 8, color: BlitzStyle.muted(context))),
         ]),
       ])),
       const SizedBox(height: 20),
