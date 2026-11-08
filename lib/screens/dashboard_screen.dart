@@ -1,0 +1,268 @@
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import '../models/demo_store.dart';
+import '../ui/brand.dart';
+
+class DashboardScreen extends StatefulWidget {
+  const DashboardScreen({super.key, required this.store, required this.openSchedule});
+  final BlitzDemoStore store;
+  final VoidCallback openSchedule;
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController curve;
+  @override
+  void initState() {
+    super.initState();
+    curve = AnimationController(vsync: this, duration: const Duration(seconds: 3));
+    widget.store.addListener(onChanged);
+  }
+  void onChanged() {
+    if (!mounted) return;
+    if (widget.store.charging && !curve.isAnimating) curve.repeat();
+    if (!widget.store.charging && curve.isAnimating) curve.stop();
+    setState(() {});
+  }
+  @override
+  void dispose() {
+    widget.store.removeListener(onChanged);
+    curve.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final current = store.active;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(7, 14, 7, 30),
+      children: [
+        BCard(glow: true, padding: const EdgeInsets.all(17),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: PopupMenuButton<String>(
+                padding: EdgeInsets.zero, tooltip: 'Aktive Wallbox auswählen',
+                onSelected: store.selectCharger,
+                itemBuilder: (_) => [
+                  for (final c in store.chargers)
+                    PopupMenuItem(value: c.id, child: Text(c.name)),
+                ],
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(current.name, style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w800)),
+                    const SizedBox(width: 10),
+                    Icon(Icons.keyboard_arrow_down, size: 16, color: BlitzStyle.muted(context)),
+                  ]),
+                  const SizedBox(height: 4),
+                  Row(children: [
+                    BDot(color: current.online ? BlitzStyle.mint : BlitzStyle.amber, size: 6),
+                    const SizedBox(width: 5),
+                    Text(current.model + ' · ' + (current.online ? 'Online' : 'Offline'),
+                      style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context))),
+                  ]),
+                ]),
+              )),
+              _statusPill(context, store.charging ? '● LÄDT' : '● ABGESCHLOSSEN'),
+            ]),
+            const SizedBox(height: 20),
+            Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(store.charging ? '3,3' : '0,0', style: TextStyle(
+                  fontSize: 56, fontWeight: FontWeight.w800, height: 1,
+                  letterSpacing: -2.3, color: BlitzStyle.foreground(context))),
+                const SizedBox(height: 3),
+                const Eyebrow('LADELEISTUNG'),
+              ])),
+              Text('kW', style: TextStyle(color: BlitzStyle.muted(context), fontSize: 14)),
+              const SizedBox(width: 13),
+              SizedBox(width: 94, height: 63,
+                child: AnimatedBuilder(
+                  animation: curve,
+                  builder: (_, __) => CustomPaint(
+                    painter: _CurvePainter(
+                      active: store.charging, phase: curve.value,
+                      line: BlitzStyle.mint.withAlpha(store.charging ? 220 : 65)),
+                  ),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 20),
+            Container(
+              decoration: BoxDecoration(
+                border: Border.all(color: BlitzStyle.line(context)),
+                borderRadius: BorderRadius.circular(16),
+                color: BlitzStyle.dark(context)
+                    ? const Color(0xFF0D171A) : Colors.white.withAlpha(140),
+              ),
+              child: Row(children: [
+                Expanded(child: Padding(padding: const EdgeInsets.all(12),
+                  child: StatLabel('Geladen', store.charging ? '2,3' : '2,3', unit: ' kWh'))),
+                Container(width: 1, height: 53, color: BlitzStyle.line(context)),
+                const Expanded(child: Padding(padding: EdgeInsets.all(12),
+                  child: StatLabel('Dauer', '00:00:00'))),
+                Container(width: 1, height: 53, color: BlitzStyle.line(context)),
+                Expanded(child: Padding(padding: const EdgeInsets.all(12),
+                  child: StatLabel('Ladestrom', store.currentAmps.toString() + ' A'))),
+              ]),
+            ),
+            const SizedBox(height: 11),
+            Row(children: [
+              Expanded(child: _connectionBox(context, 'NETZWERK', current.online ? 'Verbunden' : 'Offline',
+                current.online)),
+              const SizedBox(width: 5),
+              Expanded(child: _connectionBox(context, 'OCPP',
+                current.online ? 'Verbunden' : 'Getrennt', current.online)),
+              const SizedBox(width: 5),
+              Expanded(child: _connectionBox(context, 'LADEN',
+                store.charging ? 'Lädt' : 'Beendet', store.charging)),
+            ]),
+            const SizedBox(height: 9),
+            Row(children: [
+              Expanded(child: Text('Letzter Messwert vor 9 Sekunden',
+                style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context)))),
+              Text('CP-4F2A8831',
+                style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
+            ]),
+            const SizedBox(height: 16),
+            SizedBox(width: double.infinity,
+              child: BButton(
+                label: store.charging ? 'Laden stoppen' : 'Laden starten',
+                icon: store.charging ? Icons.stop : Icons.play_arrow,
+                onPressed: store.toggleCharging,
+              )),
+            const SizedBox(height: 11),
+            Row(children: [
+              Expanded(child: Text('Aktualisiert jetzt',
+                style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context)))),
+              GestureDetector(
+                onTap: widget.openSchedule,
+                child: const Text('Zeitplan öffnen',
+                  style: TextStyle(color: BlitzStyle.mint, fontSize: 10, fontWeight: FontWeight.w700)),
+              ),
+            ]),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        BCard(child: Column(children: [
+          Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Ladestrom', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text('6 A – ' + current.maxAmps.toString() + ' A',
+                style: TextStyle(color: BlitzStyle.muted(context), fontSize: 10)),
+            ])),
+            Text(store.currentAmps.toString(), style: const TextStyle(
+              fontSize: 26, fontWeight: FontWeight.w800)),
+            const SizedBox(width: 4),
+            const Text('A', style: TextStyle(fontSize: 11)),
+          ]),
+          Align(alignment: Alignment.centerRight,
+            child: Text(store.currentAmps.toString() + ' A bestätigt (Demo)',
+              style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context)))),
+          const SizedBox(height: 8),
+          SliderTheme(data: SliderTheme.of(context).copyWith(
+              activeTrackColor: BlitzStyle.mint,
+              thumbColor: BlitzStyle.mint,
+              inactiveTrackColor: BlitzStyle.line(context),
+              overlayColor: BlitzStyle.mint.withAlpha(25),
+              trackHeight: 4,
+            ),
+            child: Slider(
+              min: 6, max: current.maxAmps.toDouble(),
+              value: store.currentAmps.clamp(6, current.maxAmps).toDouble(),
+              onChanged: store.setCurrent,
+            )),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Text('6 A', style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
+            Text('10 A', style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
+            Text(current.maxAmps.toString() + ' A',
+              style: const TextStyle(fontSize: 9, color: BlitzStyle.mint)),
+          ]),
+        ])),
+        const SizedBox(height: 14),
+        BCard(onTap: widget.openSchedule, child: Row(children: [
+          Container(padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(color: BlitzStyle.mint.withAlpha(20),
+              borderRadius: BorderRadius.circular(13)),
+            child: const Icon(Icons.calendar_month_outlined, color: BlitzStyle.mint, size: 22)),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Eyebrow('NÄCHSTER LADEVORGANG'),
+            const SizedBox(height: 8),
+            Text(store.schedules.isEmpty
+              ? 'Kein Zeitplan vorhanden'
+              : store.schedules.first.start + ' – ' + store.schedules.first.end,
+              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+          ])),
+          Text(store.currentAmps.toString() + ' A',
+            style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context))),
+        ])),
+        const SizedBox(height: 13),
+        const BNotice('Simulierte Wallbox-Daten – keine Verbindung zu echter Hardware.'),
+      ],
+    );
+  }
+
+  Widget _statusPill(BuildContext context, String label) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+    decoration: BoxDecoration(
+      color: BlitzStyle.panel2(context),
+      border: Border.all(color: BlitzStyle.line(context)),
+      borderRadius: BorderRadius.circular(35)),
+    child: Text(label, style: TextStyle(fontSize: 9, letterSpacing: .8,
+      color: BlitzStyle.muted(context), fontWeight: FontWeight.w800)),
+  );
+
+  Widget _connectionBox(BuildContext context, String title, String status, bool on) =>
+    Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: BlitzStyle.dark(context) ? const Color(0xFF0E191B) : Colors.white,
+        border: Border.all(color: BlitzStyle.line(context)),
+        borderRadius: BorderRadius.circular(11)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          BDot(color: on ? BlitzStyle.mint : BlitzStyle.muted(context), size: 6),
+          const SizedBox(width: 4),
+          Expanded(child: Text(title, maxLines: 1, style: TextStyle(fontSize: 9,
+            color: BlitzStyle.muted(context), letterSpacing: 1))),
+        ]),
+        const SizedBox(height: 5),
+        Text(status, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
+      ]),
+    );
+}
+
+class _CurvePainter extends CustomPainter {
+  const _CurvePainter({required this.phase, required this.active, required this.line});
+  final double phase;
+  final bool active;
+  final Color line;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path();
+    for (var i = 0; i <= 65; i++) {
+      final x = i / 65 * size.width;
+      final y = active
+        ? size.height * .49 - math.sin(i * .20 + phase * 2 * math.pi) * 15
+          - math.sin(i * .62 + phase * math.pi) * 3
+        : size.height * .65;
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    canvas.drawPath(path, Paint()..color = line
+      ..style = PaintingStyle.stroke..strokeWidth = 1.8);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CurvePainter old) =>
+    phase != old.phase || active != old.active || line != old.line;
+}
