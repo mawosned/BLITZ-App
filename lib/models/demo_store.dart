@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 class BlitzCharger {
@@ -108,6 +109,10 @@ class BlitzDemoStore extends ChangeNotifier {
   double tariff = .32;
   int currentAmps = 16;
   bool charging = false;
+  int chargingElapsedSeconds = 0;
+  double chargingEnergyKwh = 0;
+  DateTime? chargingStartedAt;
+  Timer? _demoChargeTimer;
   bool german = true;
   bool installerProtected = false;
   String? installerPin;
@@ -116,7 +121,11 @@ class BlitzDemoStore extends ChangeNotifier {
   BlitzCharger get active => chargers.firstWhere((c) => c.id == activeChargerId,
       orElse: () => chargers.first);
   String get activeLabel => active.name;
-  void selectCharger(String id) { activeChargerId = id; notifyListeners(); }
+  void selectCharger(String id) {
+    if (charging) _stopDemoCharging(save: true);
+    activeChargerId = id;
+    notifyListeners();
+  }
   void renameCharger(BlitzCharger c, String name) {
     if (name.trim().isEmpty) return;
     c.name = name.trim();
@@ -138,7 +147,42 @@ class BlitzDemoStore extends ChangeNotifier {
     notifyListeners();
   }
   void setCurrent(double amps) { currentAmps = amps.round(); notifyListeners(); }
-  void toggleCharging() { charging = !charging; notifyListeners(); }
+  void toggleCharging() {
+    if (!active.online) return;
+    if (!charging) {
+      charging = true;
+      chargingElapsedSeconds = 0;
+      chargingEnergyKwh = 0;
+      chargingStartedAt = DateTime.now();
+      _demoChargeTimer?.cancel();
+      _demoChargeTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        chargingElapsedSeconds += 1;
+        chargingEnergyKwh = chargingElapsedSeconds * 3.3 / 3600;
+        notifyListeners();
+      });
+    } else {
+      _stopDemoCharging(save: true);
+    }
+    notifyListeners();
+  }
+
+  void _stopDemoCharging({required bool save}) {
+    _demoChargeTimer?.cancel();
+    _demoChargeTimer = null;
+    if (save && chargingStartedAt != null && chargingElapsedSeconds > 0) {
+      sessions.insert(0, BlitzSession(
+        date: chargingStartedAt!,
+        user: 'Demo-Nutzer',
+        tag: '',
+        chargerId: activeChargerId,
+        kwh: double.parse(chargingEnergyKwh.toStringAsFixed(3)),
+        durationMinutes: (chargingElapsedSeconds / 60).ceil(),
+        cost: double.parse((chargingEnergyKwh * tariff).toStringAsFixed(2)),
+      ));
+    }
+    charging = false;
+    chargingStartedAt = null;
+  }
   void setTariff(double value) { tariff = value; notifyListeners(); }
   void setLanguage(bool value) { german = value; notifyListeners(); }
   void addSchedule(String from, String to, String days) {
@@ -157,11 +201,16 @@ class BlitzDemoStore extends ChangeNotifier {
   void toggleCard(BlitzRfid item, bool on) { item.enabled = on; notifyListeners(); }
   void deleteCard(BlitzRfid item) { rfids.remove(item); notifyListeners(); }
   void reset() {
-    charging = false; currentAmps = 16; tariff = .32;
+    _stopDemoCharging(save: false); currentAmps = 16; tariff = .32;
     schedules.clear();
     rfids.removeWhere((t) => t.id.startsWith('rf-') && t.id != 'rf-anna' && t.id != 'rf-ben');
     while (chargers.length > 2) { chargers.removeLast(); }
     activeChargerId = chargers.first.id;
     notifyListeners();
+  }
+  @override
+  void dispose() {
+    _demoChargeTimer?.cancel();
+    super.dispose();
   }
 }
