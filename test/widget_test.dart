@@ -37,7 +37,11 @@ void main() {
     await tester.pumpWidget(const BlitzApp());
     await tester.tap(find.byIcon(Icons.settings_outlined).first);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Installateur / Fachbetrieb'));
+    await tester.scrollUntilVisible(
+      find.text('Installateur / Fachbetrieb'),
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.tap(find.text('Installateur / Fachbetrieb'));
     await tester.pumpAndSettle();
     expect(find.text('INSTALLATEURBEREICH · DEMO\n'
