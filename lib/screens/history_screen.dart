@@ -14,6 +14,8 @@ class HistoryScreen extends StatefulWidget {
 class _HistoryScreenState extends State<HistoryScreen> {
   int period = 1;
   DateTimeRange? range;
+  TimeOfDay fromTime = const TimeOfDay(hour: 0, minute: 0);
+  TimeOfDay untilTime = const TimeOfDay(hour: 23, minute: 59);
   String charger = '';
   String user = '';
   String tag = '';
@@ -27,12 +29,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
   List<BlitzSession> get results {
     final latest = widget.store.sessions.isNotEmpty
         ? widget.store.sessions.first.date : DateTime.now();
-    final from = range?.start ?? latest.subtract(Duration(
-      days: period == 0 ? 7 : period == 1 ? 30 : 365));
-    final to = range?.end.add(const Duration(days: 1)) ??
-        latest.add(const Duration(days: 1));
+    final from = range == null ? latest.subtract(Duration(
+        days: period == 0 ? 7 : period == 1 ? 30 : 365))
+        : DateTime(range!.start.year, range!.start.month, range!.start.day,
+            fromTime.hour, fromTime.minute);
+    final to = range == null ? latest.add(const Duration(days: 1))
+        : DateTime(range!.end.year, range!.end.month, range!.end.day,
+            untilTime.hour, untilTime.minute, 59, 999);
     return widget.store.sessions.where((s) =>
-      !s.date.isBefore(from) && s.date.isBefore(to) &&
+      !s.date.isBefore(from) && !s.date.isAfter(to) &&
       (charger.isEmpty || s.chargerId == charger) &&
       (user.isEmpty || s.user == user) &&
       (tag.isEmpty || s.tag == tag)
@@ -52,6 +57,28 @@ class _HistoryScreenState extends State<HistoryScreen> {
       setState(() { range = picked; filtersOpen = true; });
     }
   }
+
+
+  Future<void> editTime({required bool start}) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: start ? fromTime : untilTime,
+      helpText: start ? 'Beginn des Zeitraums' : 'Ende des Zeitraums',
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        if (start) {
+          fromTime = picked;
+        } else {
+          untilTime = picked;
+        }
+      });
+    }
+  }
+
+  String clock(TimeOfDay time) =>
+      time.hour.toString().padLeft(2, '0') + ':' +
+      time.minute.toString().padLeft(2, '0');
 
   Future<void> exportCsv() async {
     try {
@@ -126,6 +153,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
               germanDate(range!.start) + ' – ' + germanDate(range!.end),
             icon: Icons.date_range_outlined, filled: false, compact: true,
             onPressed: customDate)),
+          if (range != null) ...[
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: BButton(
+                label: 'Von ' + clock(fromTime),
+                icon: Icons.schedule,
+                filled: false, compact: true,
+                onPressed: () => editTime(start: true))),
+              const SizedBox(width: 8),
+              Expanded(child: BButton(
+                label: 'Bis ' + clock(untilTime),
+                icon: Icons.schedule,
+                filled: false, compact: true,
+                onPressed: () => editTime(start: false))),
+            ]),
+          ],
           const SizedBox(height: 12),
           const Eyebrow('WALLBOX'),
           DropdownButton<String>(
