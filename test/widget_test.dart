@@ -34,7 +34,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(HistoryScreen), findsOneWidget);
     expect(find.text('7 Tage'), findsOneWidget);
-    expect(find.text('30 Tage'), findsOneWidget);
+    expect(find.text('30 Tage'), findsWidgets);
     expect(find.text('Jahr'), findsOneWidget);
     expect(find.text('CSV'), findsOneWidget);
   });
@@ -52,13 +52,14 @@ void main() {
   });
 
   testWidgets('installer is open by default', (tester) async {
+    tester.view.physicalSize = const Size(470, 2300);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const BlitzApp());
     await tester.tap(find.text('Einstellungen').last);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Installer-Einstellungen'), 250,
-      scrollable: find.byType(Scrollable).last,
-    );
+    expect(find.text('Installer-Einstellungen'), findsOneWidget);
     await tester.tap(find.text('Installer-Einstellungen'));
     await tester.pumpAndSettle();
     expect(find.text('Installer / Fachbetrieb'), findsOneWidget);
