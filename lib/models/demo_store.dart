@@ -65,17 +65,43 @@ class BlitzDemoStore extends ChangeNotifier {
     BlitzRfid(id: 'rf-ben', uid: '04A1B2C3D4', name: 'Firmenwagen Ben',
       user: 'Ben Maier', kind: 'FIRMENWAGEN'),
   ];
+
+  // 32 coherent example sessions distributed across the screenshot's 30-day range.
+  // Totals: 561.0 kWh at 0.32 EUR/kWh = 179.52 EUR.
+  // Each snapshot keeps the original driver name and RFID even if cards change.
   final List<BlitzSession> sessions = [
-    BlitzSession(date: DateTime(2026, 11, 7, 19, 3), user: 'Nicht zugeordnet',
-      tag: '', chargerId: 'BLITZ-11-ZUHAUSE', kwh: 2.3, durationMinutes: 19, cost: .72),
-    BlitzSession(date: DateTime(2026, 11, 7, 14, 42), user: 'Nicht zugeordnet',
-      tag: '', chargerId: 'BLITZ-11-ZUHAUSE', kwh: .8, durationMinutes: 5, cost: .26),
-    BlitzSession(date: DateTime(2026, 11, 5, 19, 29), user: 'Anna Berger',
+    BlitzSession(date: DateTime(2026, 11, 7, 19, 3), user: 'Anna Berger',
+      tag: '04C9D12E3', chargerId: 'BLITZ-11-ZUHAUSE',
+      kwh: 2.3, durationMinutes: 19, cost: .74),
+    BlitzSession(date: DateTime(2026, 11, 7, 14, 42), user: 'Ben Maier',
       tag: '04A1B2C3D4', chargerId: 'BLITZ-11-ZUHAUSE',
+      kwh: .8, durationMinutes: 5, cost: .26),
+    BlitzSession(date: DateTime(2026, 11, 6, 20, 21), user: 'Anna Berger',
+      tag: '04C9D12E3', chargerId: 'BLITZ-11-ZUHAUSE',
       kwh: 0, durationMinutes: 1, cost: 0),
     BlitzSession(date: DateTime(2026, 11, 5, 18), user: 'Ben Maier',
-      tag: '04C9D12E3', chargerId: 'BLITZ-11-ZUHAUSE',
-      kwh: 7.8, durationMinutes: 55, cost: 2.49),
+      tag: '04A1B2C3D4', chargerId: 'BLITZ-22-GARAGE',
+      kwh: 7.8, durationMinutes: 55, cost: 2.50),
+    ...List<BlitzSession>.generate(28, (i) {
+      const energies = <double>[
+        14.3, 22.1, 18.5, 25.2, 19.8, 14.1, 23.6,
+        24.2, 16.8, 17.4, 21.3, 18.7, 25.4, 15.5,
+        21.9, 20.7, 18.4, 19.2, 23.8, 13.1, 24.1,
+        20.5, 15.7, 17.9, 19.4, 22.6, 18.3, 17.6,
+      ];
+      final isAnna = i.isEven;
+      final kwh = energies[i];
+      return BlitzSession(
+        date: DateTime(2026, 11, 4, 17 + i % 5, (i * 11) % 60)
+          .subtract(Duration(days: i * 25 ~/ 27)),
+        user: isAnna ? 'Anna Berger' : 'Ben Maier',
+        tag: isAnna ? '04C9D12E3' : '04A1B2C3D4',
+        chargerId: i % 3 == 0 ? 'BLITZ-22-GARAGE' : 'BLITZ-11-ZUHAUSE',
+        kwh: kwh,
+        durationMinutes: (kwh * 7.3).round(),
+        cost: double.parse((kwh * .32).toStringAsFixed(2)),
+      );
+    }),
   ];
   final List<BlitzSchedule> schedules = [];
   String activeChargerId = 'BLITZ-11-ZUHAUSE';
