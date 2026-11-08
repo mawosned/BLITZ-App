@@ -288,7 +288,38 @@ class _MainShellState extends State<MainShell> {
     if (enabled) {
       final pin = await requestPin('Optionale Installateur-PIN festlegen');
       if (!mounted || pin == null) return;
-      if (!RegExp(r'^\\d{4,8}
+      if (!RegExp(r'^\d{4,8}$').hasMatch(pin)) {
+        demoMessage(context, 'Bitte eine PIN aus 4 bis 8 Ziffern wählen');
+        return;
+      }
+      setState(() => installerPin = pin);
+      return;
+    }
+    final pin = await requestPin('PIN eingeben, um die Sperre zu entfernen');
+    if (!mounted || pin == null) return;
+    if (pin == installerPin) {
+      setState(() => installerPin = null);
+    } else {
+      demoMessage(context, 'PIN nicht korrekt');
+    }
+  }
+
+  Future<void> openInstaller() async {
+    if (installerPin != null) {
+      final pin = await requestPin('Installateurbereich entsperren');
+      if (!mounted || pin == null) return;
+      if (pin != installerPin) {
+        demoMessage(context, 'PIN nicht korrekt');
+        return;
+      }
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => const InstallerPreview(),
+    ));
+  }
+
+  void openOnboarding() {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => const OnboardingWizard()));
   }
