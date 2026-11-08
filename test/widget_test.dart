@@ -1,52 +1,68 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:blitz_app/main.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+import 'package:blitz_app/ui/brand.dart';
+import 'package:blitz_app/screens/history_screen.dart';
+import 'package:blitz_app/screens/chargers_screen.dart';
+import 'package:blitz_app/screens/onboarding_screen.dart';
 
 void main() {
-  testWidgets('BLITZ shows all five main tabs', (tester) async {
+  testWidgets('BLITZ has the five Base44 navigation areas', (tester) async {
     await tester.pumpWidget(const BlitzApp());
-    expect(find.byType(SvgPicture), findsOneWidget);
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(BlitzLogo), findsOneWidget);
+    expect(find.text('Start'), findsWidgets);
+    expect(find.text('Verlauf'), findsWidgets);
+    expect(find.text('Zeitplan'), findsWidgets);
     expect(find.text('Wallboxen'), findsWidgets);
+    expect(find.text('Einstellungen'), findsWidgets);
     expect(find.text('● DEMO-MODUS'), findsOneWidget);
+    expect(find.text('BLITZ Zuhause'), findsWidgets);
   });
 
-  testWidgets('onboarding is explicitly a preview, not hardware setup', (tester) async {
+  testWidgets('theme changes between dark and light', (tester) async {
     await tester.pumpWidget(const BlitzApp());
-    await tester.tap(find.byIcon(Icons.ev_station_outlined).first);
+    expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.light_mode_outlined));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Wallbox hinzufügen'));
-    await tester.pumpAndSettle();
-    expect(find.text('Wallbox einrichten'), findsOneWidget);
-    expect(find.textContaining('Bluetooth-Hardwareerkennung ist noch nicht aktiviert.'), findsOneWidget);
+    expect(find.byIcon(Icons.dark_mode_outlined), findsOneWidget);
+    expect(find.byType(BlitzLogo), findsOneWidget);
   });
 
-  testWidgets('theme can switch light and dark', (tester) async {
-    BlitzMode.dark.value = true;
+  testWidgets('history has time periods, filter and CSV', (tester) async {
     await tester.pumpWidget(const BlitzApp());
-    expect(BlitzMode.dark.value, isTrue);
-    await tester.tap(find.byTooltip('Hell-/Dunkelmodus wechseln'));
-    await tester.pump();
-    expect(BlitzMode.dark.value, isFalse);
-    expect(find.byType(SvgPicture), findsOneWidget);
-    BlitzMode.dark.value = true;
+    await tester.tap(find.text('Verlauf').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(HistoryScreen), findsOneWidget);
+    expect(find.text('7 Tage'), findsOneWidget);
+    expect(find.text('30 Tage'), findsOneWidget);
+    expect(find.text('Jahr'), findsOneWidget);
+    expect(find.text('CSV'), findsOneWidget);
+  });
+
+  testWidgets('onboarding has 11 steps and nearby device option', (tester) async {
+    await tester.pumpWidget(const BlitzApp());
+    await tester.tap(find.text('Wallboxen').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChargersScreen), findsOneWidget);
+    await tester.tap(find.text('Wallbox hinzufügen'));
+    await tester.pumpAndSettle();
+    expect(find.byType(OnboardingScreen), findsOneWidget);
+    expect(find.text('SCHRITT 1 VON 11'), findsOneWidget);
+    expect(find.text('Wallbox in der Nähe finden'), findsOneWidget);
   });
 
   testWidgets('installer is open by default', (tester) async {
     await tester.pumpWidget(const BlitzApp());
-    await tester.tap(find.byIcon(Icons.settings_outlined).first);
+    await tester.tap(find.text('Einstellungen').last);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('Installateur / Fachbetrieb'),
-      180,
+      find.text('Installer-Einstellungen'), 250,
       scrollable: find.byType(Scrollable).last,
     );
-    await tester.tap(find.text('Installateur / Fachbetrieb'));
+    await tester.tap(find.text('Installer-Einstellungen'));
     await tester.pumpAndSettle();
-    expect(find.text('INSTALLATEURBEREICH · DEMO\n'
-        'Standardmäßig ohne PIN zugänglich. Sicherheitskritische '
-        'Gerätebefehle benötigen später eine autorisierte '
-        'Backend-Freigabe und qualifizierte Installateure.'), findsOneWidget);
+    expect(find.text('Installer / Fachbetrieb'), findsOneWidget);
+    expect(find.text('Netzwerk'), findsWidgets);
+    expect(find.text('Diagnose'), findsWidgets);
   });
 }
