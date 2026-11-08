@@ -226,7 +226,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             activeThumbColor: BlitzStyle.mint, onChanged: setProtection),
         ]),
         const SizedBox(height: 8),
-        const BNotice('Einheitlicher Mastercode wie 0000 ist 
+        const BNotice('Einheitlicher Mastercode wie 0000 ist '
           'keine sichere Lösung. Später: Support-Freigabe und '
           'PIN-Wiederherstellung über das Backend.'),
       ])),
