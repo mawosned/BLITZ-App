@@ -89,13 +89,37 @@ class BCard extends StatelessWidget {
         BoxShadow(color: BlitzStyle.mint.withAlpha(8), blurRadius: 18, offset: const Offset(0, 8)),
       ] : null,
     ),
-    child: Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(21),
-        child: Padding(padding: padding, child: child),
-      ),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: Stack(children: [
+        // This soft radial glow is the defining teal gradient of the
+        // customer's Base44 screenshots, not a flat colored material card.
+        Positioned.fill(child: IgnorePointer(child: DecoratedBox(
+          decoration: BoxDecoration(gradient: RadialGradient(
+            center: const Alignment(-0.86, -0.93),
+            radius: glow ? 1.32 : 1.82,
+            colors: BlitzStyle.dark(context)
+                ? [
+                    BlitzStyle.mint.withAlpha(glow ? 29 : 9),
+                    BlitzStyle.mint.withAlpha(glow ? 5 : 0),
+                    Colors.transparent,
+                  ]
+                : [
+                    BlitzStyle.mint.withAlpha(glow ? 18 : 8),
+                    Colors.transparent,
+                    Colors.transparent,
+                  ],
+          )),
+        ))),
+        Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(20),
+            child: Padding(padding: padding, child: child),
+          ),
+        ),
+      ]),
     ),
   );
 }
