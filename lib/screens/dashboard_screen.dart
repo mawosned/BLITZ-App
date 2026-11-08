@@ -37,6 +37,15 @@ class _DashboardScreenState extends State<DashboardScreen>
   Widget build(BuildContext context) {
     final store = widget.store;
     final current = store.active;
+    final elapsed = Duration(seconds: store.chargingElapsedSeconds);
+    final elapsedText = [
+      elapsed.inHours.toString().padLeft(2, '0'),
+      (elapsed.inMinutes % 60).toString().padLeft(2, '0'),
+      (elapsed.inSeconds % 60).toString().padLeft(2, '0'),
+    ].join(':');
+    final energyText = store.charging
+        ? store.chargingEnergyKwh.toStringAsFixed(2).replaceAll('.', ',')
+        : '2,3';
     return ListView(
       padding: const EdgeInsets.fromLTRB(7, 14, 7, 30),
       children: [
@@ -100,10 +109,10 @@ class _DashboardScreenState extends State<DashboardScreen>
               ),
               child: Row(children: [
                 Expanded(child: Padding(padding: const EdgeInsets.all(12),
-                  child: StatLabel('Geladen', store.charging ? '2,3' : '2,3', unit: ' kWh'))),
+                  child: StatLabel('Geladen', energyText, unit: ' kWh'))),
                 Container(width: 1, height: 53, color: BlitzStyle.line(context)),
-                const Expanded(child: Padding(padding: EdgeInsets.all(12),
-                  child: StatLabel('Dauer', '00:00:00'))),
+                Expanded(child: Padding(padding: const EdgeInsets.all(12),
+                  child: StatLabel('Dauer', elapsedText))),
                 Container(width: 1, height: 53, color: BlitzStyle.line(context)),
                 Expanded(child: Padding(padding: const EdgeInsets.all(12),
                   child: StatLabel('Ladestrom', store.currentAmps.toString() + ' A'))),
@@ -124,7 +133,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             Row(children: [
               Expanded(child: Text('Letzter Messwert vor 9 Sekunden',
                 style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context)))),
-              Text('CP-4F2A8831',
+              Text(current.serial,
                 style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
             ]),
             const SizedBox(height: 16),
@@ -132,7 +141,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               child: BButton(
                 label: store.charging ? 'Laden stoppen' : 'Laden starten',
                 icon: store.charging ? Icons.stop : Icons.play_arrow,
-                onPressed: store.toggleCharging,
+                onPressed: current.online ? store.toggleCharging : null,
               )),
             const SizedBox(height: 11),
             Row(children: [

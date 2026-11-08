@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../services/session_exports.dart';
 import '../models/demo_store.dart';
@@ -13,6 +14,8 @@ class HistoryScreen extends StatefulWidget {
 class _HistoryScreenState extends State<HistoryScreen> {
   int period = 1;
   DateTimeRange? range;
+  TimeOfDay fromTime = const TimeOfDay(hour: 0, minute: 0);
+  TimeOfDay untilTime = const TimeOfDay(hour: 23, minute: 59);
   String charger = '';
   String user = '';
   String tag = '';
@@ -26,12 +29,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
   List<BlitzSession> get results {
     final latest = widget.store.sessions.isNotEmpty
         ? widget.store.sessions.first.date : DateTime.now();
-    final from = range?.start ?? latest.subtract(Duration(
-      days: period == 0 ? 7 : period == 1 ? 30 : 365));
-    final to = range?.end.add(const Duration(days: 1)) ??
-        latest.add(const Duration(days: 1));
+    final from = range == null ? latest.subtract(Duration(
+        days: period == 0 ? 7 : period == 1 ? 30 : 365))
+        : DateTime(range!.start.year, range!.start.month, range!.start.day,
+            fromTime.hour, fromTime.minute);
+    final to = range == null ? latest.add(const Duration(days: 1))
+        : DateTime(range!.end.year, range!.end.month, range!.end.day,
+            untilTime.hour, untilTime.minute, 59, 999);
     return widget.store.sessions.where((s) =>
-      !s.date.isBefore(from) && s.date.isBefore(to) &&
+      !s.date.isBefore(from) && !s.date.isAfter(to) &&
       (charger.isEmpty || s.chargerId == charger) &&
       (user.isEmpty || s.user == user) &&
       (tag.isEmpty || s.tag == tag)
@@ -51,6 +57,28 @@ class _HistoryScreenState extends State<HistoryScreen> {
       setState(() { range = picked; filtersOpen = true; });
     }
   }
+
+
+  Future<void> editTime({required bool start}) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: start ? fromTime : untilTime,
+      helpText: start ? 'Beginn des Zeitraums' : 'Ende des Zeitraums',
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        if (start) {
+          fromTime = picked;
+        } else {
+          untilTime = picked;
+        }
+      });
+    }
+  }
+
+  String clock(TimeOfDay time) =>
+      time.hour.toString().padLeft(2, '0') + ':' +
+      time.minute.toString().padLeft(2, '0');
 
   Future<void> exportCsv() async {
     try {
@@ -78,11 +106,24 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget build(BuildContext context) {
     final matches = results;
     final total = matches.fold<double>(0, (sum, s) => sum + s.kwh);
-    final demoOriginal = period == 1 && range == null &&
-        charger.isEmpty && user.isEmpty && tag.isEmpty;
-    final displayedEnergy = demoOriginal ? 561.0 : total;
-    final displayedCount = demoOriginal ? 32 : matches.length;
+    final displayedEnergy = total;
+    final displayedCount = matches.length;
     final displayedPrice = displayedEnergy * widget.store.tariff;
+    final anchor = widget.store.sessions.isEmpty
+        ? DateTime.now() : widget.store.sessions.first.date;
+    final chartFrom = range?.start ?? anchor.subtract(
+      Duration(days: period == 0 ? 6 : period == 1 ? 29 : 364));
+    final chartTo = range?.end ?? anchor;
+    final spanSeconds = math.max(1,
+      chartTo.difference(chartFrom).inSeconds + 86400);
+    final bucketTotals = List<double>.filled(20, 0);
+    for (final session in matches) {
+      final position = session.date.difference(chartFrom).inSeconds;
+      final index = (position / spanSeconds * bucketTotals.length)
+          .floor().clamp(0, bucketTotals.length - 1);
+      bucketTotals[index] += session.kwh;
+    }
+    final maxBucket = bucketTotals.fold<double>(0, math.max);
     return ListView(padding: const EdgeInsets.fromLTRB(7, 14, 7, 30), children: [
       const BHeading('Verlauf', subtitle: 'Ladevorgänge und Energie'),
       const SizedBox(height: 13),
@@ -112,6 +153,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
               germanDate(range!.start) + ' – ' + germanDate(range!.end),
             icon: Icons.date_range_outlined, filled: false, compact: true,
             onPressed: customDate)),
+          if (range != null) ...[
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: BButton(
+                label: 'Von ' + clock(fromTime),
+                icon: Icons.schedule,
+                filled: false, compact: true,
+                onPressed: () => editTime(start: true))),
+              const SizedBox(width: 8),
+              Expanded(child: BButton(
+                label: 'Bis ' + clock(untilTime),
+                icon: Icons.schedule,
+                filled: false, compact: true,
+                onPressed: () => editTime(start: false))),
+            ]),
+          ],
           const SizedBox(height: 12),
           const Eyebrow('WALLBOX'),
           DropdownButton<String>(
@@ -161,7 +218,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         Expanded(child: BCard(child: Column(
           crossAxisAlignment: CrossAxisAlignment.start, children: [
             StatLabel('Kosten',
-              (demoOriginal ? 179.53 : displayedPrice).toStringAsFixed(2).replaceAll('.', ','),
+              displayedPrice.toStringAsFixed(2).replaceAll('.', ','),
               unit: ' €', big: true),
             const SizedBox(height: 3),
             Text(widget.store.tariff.toStringAsFixed(2).replaceAll('.', ',') +
@@ -191,25 +248,34 @@ class _HistoryScreenState extends State<HistoryScreen> {
         SizedBox(height: 140, child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            for (final n in const [38,7,29,56,52,32,85,22,35,29,30,43,29,12,50,31,43,29,14,10])
+            for (final totalKwh in bucketTotals)
               Expanded(child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Container(
-                  height: n.toDouble() + 5,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 240),
+                  height: maxBucket <= 0 ? 3 :
+                    math.max(3, totalKwh / maxBucket * 122),
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(begin: Alignment.topCenter,
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Color(0xFF1A9F8A), Color(0xFF0B675B)]),
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                      colors: [Color(0xFF1AB99B), Color(0xFF096454)]),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(4)),
                   ),
                 ),
               )),
           ],
         )),
-        const SizedBox(height: 8),
+        const SizedBox(height: 9),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          for (final d in const ['10.10.', '16.10.', '18.10.', '25.10.', '01.11.', '07.11.'])
-            Text(d, style: TextStyle(fontSize: 8, color: BlitzStyle.muted(context))),
+          Text(germanDate(chartFrom).substring(0, 6),
+            style: TextStyle(fontSize: 8, color: BlitzStyle.muted(context))),
+          Text('Energie: ' +
+            total.toStringAsFixed(1).replaceAll('.', ',') + ' kWh',
+            style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
+          Text(germanDate(chartTo).substring(0, 6),
+            style: TextStyle(fontSize: 8, color: BlitzStyle.muted(context))),
         ]),
       ])),
       const SizedBox(height: 20),

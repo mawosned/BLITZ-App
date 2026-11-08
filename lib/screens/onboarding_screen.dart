@@ -17,6 +17,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   bool staticIp = false;
   bool usingQr = false;
   bool en = false;
+  bool simulateNetworkFailure = false;
   final ssid = TextEditingController();
   final wifiPass = TextEditingController();
   final ip = TextEditingController(text: '192.168.178.42');
@@ -112,8 +113,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               widget.store.addCharger();
               Navigator.pop(context);
             } else {
-              if (stage == 5 && network == 'WLAN' && ssid.text.trim().isEmpty) {
-                demoToast(context, 'WLAN-Name erforderlich');
+              if (stage == 5 && network == 'WLAN' &&
+                  (ssid.text.trim().isEmpty || wifiPass.text.isEmpty)) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('WLAN-Name und Passwort sind erforderlich.')));
+              } else if (stage == 5 && simulateNetworkFailure) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('DEMO: Netzwerkverbindung fehlgeschlagen. '
+                    'Passwort und Router prüfen oder erneut versuchen.')));
+              } else if (stage == 5 && staticIp &&
+                  [ip, gateway, subnet, dns].any((field) => field.text.trim().isEmpty)) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('Bitte IP-Adresse, Gateway, Subnetz und DNS ausfüllen.')));
               } else {
                 next();
               }
@@ -230,7 +241,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ? 'Verbinde die Wallbox mit deinem WLAN.'
               : 'Verbinde die Wallbox per Netzwerkkabel mit deinem Router.'),
           const SizedBox(height: 16),
-          const BNotice('Netzwerkkabel erkannt (simuliert)', icon: Icons.check_circle_outline),
+          if (network != 'WLAN')
+            const BNotice('Netzwerkkabel erkannt (simuliert)',
+              icon: Icons.check_circle_outline)
+          else
+            const BNotice('WLAN-Zugangsdaten werden lokal vorbereitet (Demo).',
+              icon: Icons.wifi),
           if (network == 'WLAN') ...[
             const SizedBox(height: 14),
             TextField(controller: ssid,
@@ -239,8 +255,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             TextField(controller: wifiPass, obscureText: true,
               decoration: const InputDecoration(labelText: 'WLAN-Passwort')),
             const SizedBox(height: 9),
-            const BNotice('Das Passwort wird nicht in der Demo-Datenbank gespeichert.'),
+            const BNotice('Das WLAN-Passwort wird in der Vorschau '
+              'weder an einen Server noch an eine echte Wallbox gesendet.'),
           ],
+          const SizedBox(height: 13),
+          BCard(child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Verbindungsfehler simulieren',
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+            subtitle: const Text(
+              'Demo-Test für falsches WLAN-Passwort oder fehlendes Netzwerk',
+              style: TextStyle(fontSize: 9)),
+            value: simulateNetworkFailure,
+            onChanged: (value) =>
+              setState(() => simulateNetworkFailure = value),
+          )),
           const SizedBox(height: 14),
           const Eyebrow('IP-VERGABE'),
           const SizedBox(height: 9),

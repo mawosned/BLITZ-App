@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 class BlitzCharger {
@@ -65,23 +66,53 @@ class BlitzDemoStore extends ChangeNotifier {
     BlitzRfid(id: 'rf-ben', uid: '04A1B2C3D4', name: 'Firmenwagen Ben',
       user: 'Ben Maier', kind: 'FIRMENWAGEN'),
   ];
+
+  // 32 coherent example sessions distributed across the screenshot's 30-day range.
+  // Totals: 561.0 kWh at 0.32 EUR/kWh = 179.52 EUR.
+  // Each snapshot keeps the original driver name and RFID even if cards change.
   final List<BlitzSession> sessions = [
-    BlitzSession(date: DateTime(2026, 11, 7, 19, 3), user: 'Nicht zugeordnet',
-      tag: '', chargerId: 'BLITZ-11-ZUHAUSE', kwh: 2.3, durationMinutes: 19, cost: .72),
-    BlitzSession(date: DateTime(2026, 11, 7, 14, 42), user: 'Nicht zugeordnet',
-      tag: '', chargerId: 'BLITZ-11-ZUHAUSE', kwh: .8, durationMinutes: 5, cost: .26),
-    BlitzSession(date: DateTime(2026, 11, 5, 19, 29), user: 'Anna Berger',
+    BlitzSession(date: DateTime(2026, 11, 7, 19, 3), user: 'Anna Berger',
+      tag: '04C9D12E3', chargerId: 'BLITZ-11-ZUHAUSE',
+      kwh: 2.3, durationMinutes: 19, cost: .74),
+    BlitzSession(date: DateTime(2026, 11, 7, 14, 42), user: 'Ben Maier',
       tag: '04A1B2C3D4', chargerId: 'BLITZ-11-ZUHAUSE',
+      kwh: .8, durationMinutes: 5, cost: .26),
+    BlitzSession(date: DateTime(2026, 11, 6, 20, 21), user: 'Anna Berger',
+      tag: '04C9D12E3', chargerId: 'BLITZ-11-ZUHAUSE',
       kwh: 0, durationMinutes: 1, cost: 0),
     BlitzSession(date: DateTime(2026, 11, 5, 18), user: 'Ben Maier',
-      tag: '04C9D12E3', chargerId: 'BLITZ-11-ZUHAUSE',
-      kwh: 7.8, durationMinutes: 55, cost: 2.49),
+      tag: '04A1B2C3D4', chargerId: 'BLITZ-22-GARAGE',
+      kwh: 7.8, durationMinutes: 55, cost: 2.50),
+    ...List<BlitzSession>.generate(28, (i) {
+      const energies = <double>[
+        14.3, 22.1, 18.5, 25.2, 19.8, 14.1, 23.6,
+        24.2, 16.8, 17.4, 21.3, 18.7, 25.4, 15.5,
+        21.9, 20.7, 18.4, 19.2, 23.8, 13.1, 24.1,
+        20.5, 15.7, 17.9, 19.4, 22.6, 18.3, 17.6,
+      ];
+      final isAnna = i.isEven;
+      final kwh = energies[i];
+      return BlitzSession(
+        date: DateTime(2026, 11, 4, 17 + i % 5, (i * 11) % 60)
+          .subtract(Duration(days: i * 25 ~/ 27)),
+        user: isAnna ? 'Anna Berger' : 'Ben Maier',
+        tag: isAnna ? '04C9D12E3' : '04A1B2C3D4',
+        chargerId: i % 3 == 0 ? 'BLITZ-22-GARAGE' : 'BLITZ-11-ZUHAUSE',
+        kwh: kwh,
+        durationMinutes: (kwh * 7.3).round(),
+        cost: double.parse((kwh * .32).toStringAsFixed(2)),
+      );
+    }),
   ];
   final List<BlitzSchedule> schedules = [];
   String activeChargerId = 'BLITZ-11-ZUHAUSE';
   double tariff = .32;
   int currentAmps = 16;
   bool charging = false;
+  int chargingElapsedSeconds = 0;
+  double chargingEnergyKwh = 0;
+  DateTime? chargingStartedAt;
+  Timer? _demoChargeTimer;
   bool german = true;
   bool installerProtected = false;
   String? installerPin;
@@ -90,7 +121,11 @@ class BlitzDemoStore extends ChangeNotifier {
   BlitzCharger get active => chargers.firstWhere((c) => c.id == activeChargerId,
       orElse: () => chargers.first);
   String get activeLabel => active.name;
-  void selectCharger(String id) { activeChargerId = id; notifyListeners(); }
+  void selectCharger(String id) {
+    if (charging) _stopDemoCharging(save: true);
+    activeChargerId = id;
+    notifyListeners();
+  }
   void renameCharger(BlitzCharger c, String name) {
     if (name.trim().isEmpty) return;
     c.name = name.trim();
@@ -112,7 +147,42 @@ class BlitzDemoStore extends ChangeNotifier {
     notifyListeners();
   }
   void setCurrent(double amps) { currentAmps = amps.round(); notifyListeners(); }
-  void toggleCharging() { charging = !charging; notifyListeners(); }
+  void toggleCharging() {
+    if (!active.online) return;
+    if (!charging) {
+      charging = true;
+      chargingElapsedSeconds = 0;
+      chargingEnergyKwh = 0;
+      chargingStartedAt = DateTime.now();
+      _demoChargeTimer?.cancel();
+      _demoChargeTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        chargingElapsedSeconds += 1;
+        chargingEnergyKwh = chargingElapsedSeconds * 3.3 / 3600;
+        notifyListeners();
+      });
+    } else {
+      _stopDemoCharging(save: true);
+    }
+    notifyListeners();
+  }
+
+  void _stopDemoCharging({required bool save}) {
+    _demoChargeTimer?.cancel();
+    _demoChargeTimer = null;
+    if (save && chargingStartedAt != null && chargingElapsedSeconds > 0) {
+      sessions.insert(0, BlitzSession(
+        date: chargingStartedAt!,
+        user: 'Demo-Nutzer',
+        tag: '',
+        chargerId: activeChargerId,
+        kwh: double.parse(chargingEnergyKwh.toStringAsFixed(3)),
+        durationMinutes: (chargingElapsedSeconds / 60).ceil(),
+        cost: double.parse((chargingEnergyKwh * tariff).toStringAsFixed(2)),
+      ));
+    }
+    charging = false;
+    chargingStartedAt = null;
+  }
   void setTariff(double value) { tariff = value; notifyListeners(); }
   void setLanguage(bool value) { german = value; notifyListeners(); }
   void addSchedule(String from, String to, String days) {
@@ -131,11 +201,16 @@ class BlitzDemoStore extends ChangeNotifier {
   void toggleCard(BlitzRfid item, bool on) { item.enabled = on; notifyListeners(); }
   void deleteCard(BlitzRfid item) { rfids.remove(item); notifyListeners(); }
   void reset() {
-    charging = false; currentAmps = 16; tariff = .32;
+    _stopDemoCharging(save: false); currentAmps = 16; tariff = .32;
     schedules.clear();
     rfids.removeWhere((t) => t.id.startsWith('rf-') && t.id != 'rf-anna' && t.id != 'rf-ben');
     while (chargers.length > 2) { chargers.removeLast(); }
     activeChargerId = chargers.first.id;
     notifyListeners();
+  }
+  @override
+  void dispose() {
+    _demoChargeTimer?.cancel();
+    super.dispose();
   }
 }

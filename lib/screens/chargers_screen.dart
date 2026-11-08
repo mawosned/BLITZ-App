@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/demo_store.dart';
+import '../services/rfid_exports.dart';
 import '../ui/brand.dart';
 
 class ChargersScreen extends StatefulWidget {
@@ -93,6 +94,19 @@ class _ChargersScreenState extends State<ChargersScreen> {
     name.dispose(); owner.dispose();
   }
 
+  Future<void> exportRfid() async {
+    final visibleCards = widget.store.rfids.where(
+      (card) => card.chargePointId == widget.store.activeChargerId,
+    ).toList();
+    try {
+      await RfidExportService.csv(visibleCards, widget.store);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('RFID-CSV konnte nicht gespeichert werden.')));
+    }
+  }
+
   void fakeScan() {
     final tag = 'DEMO-SCAN-' + (pendingDemoScans.length + 1).toString().padLeft(2, '0');
     setState(() => pendingDemoScans.add(tag));
@@ -184,15 +198,23 @@ class _ChargersScreenState extends State<ChargersScreen> {
       Row(children: [
         Expanded(child: BHeading('RFID & Nutzer',
           subtitle: widget.store.active.name + ' · Wer darf an dieser Wallbox laden?')),
+        IconButton(
+          onPressed: exportRfid,
+          icon: const Icon(Icons.download_outlined, size: 18),
+          tooltip: 'RFID-Nutzer als CSV exportieren',
+        ),
         TextButton.icon(onPressed: () => addCard(),
           icon: const Icon(Icons.add, size: 14),
           label: const Text('Karte')),
       ]),
       const SizedBox(height: 10),
       BCard(padding: EdgeInsets.zero, child: Column(children: [
-        if (widget.store.rfids.isEmpty) const Padding(
+        if (widget.store.rfids.where(
+          (c) => c.chargePointId == widget.store.activeChargerId).isEmpty)
+            const Padding(
           padding: EdgeInsets.all(20), child: Text('Noch keine RFID-Karten')),
-        for (final card in widget.store.rfids) ...[
+        for (final card in widget.store.rfids.where(
+          (c) => c.chargePointId == widget.store.activeChargerId)) ...[
           Padding(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
             child: Row(children: [
               Container(width: 33, height: 33, alignment: Alignment.center,
@@ -219,8 +241,7 @@ class _ChargersScreenState extends State<ChargersScreen> {
                 onChanged: (on) => widget.store.toggleCard(card, on)),
             ]),
           ),
-          if (card != widget.store.rfids.last)
-            Divider(height: 1, color: BlitzStyle.line(context)),
+          Divider(height: 1, color: BlitzStyle.line(context)),
         ],
       ])),
       const SizedBox(height: 12),
@@ -246,8 +267,9 @@ class _ChargersScreenState extends State<ChargersScreen> {
           ]),
       ])),
       const SizedBox(height: 13),
-      const BNotice('Demo: Geräte, Karten und Zuordnungen sind nur lokal in dieser App-Sitzung. '
-        'Die spätere Live-Version verwendet Berechtigungen des BLITZ-Backends.'),
+      const BNotice('Die RFID-Liste und der CSV-Export beziehen sich auf die aktuell ausgewählte '
+        'Wallbox. Nutzername und RFID-UID werden gemeinsam exportiert. '
+        'Demo: Daten nur lokal, noch nicht mit dem Backend synchronisiert.'),
     ]);
 
   Widget _tinyStatus(String label, Color color) => Container(
