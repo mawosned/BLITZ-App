@@ -122,9 +122,9 @@ class BlitzDemoStore extends ChangeNotifier {
   }
   void toggleSchedule(BlitzSchedule item, bool on) { item.enabled = on; notifyListeners(); }
   void deleteSchedule(BlitzSchedule item) { schedules.remove(item); notifyListeners(); }
-  void addCard(String label, String user, String kind) {
+  void addCard(String label, String user, String kind, {String? scannedUid}) {
     final idx = (rfids.length + 1).toString().padLeft(2, '0');
-    rfids.add(BlitzRfid(id: 'rf-' + idx, uid: 'DEMO' + idx,
+    rfids.add(BlitzRfid(id: 'rf-' + idx, uid: scannedUid ?? ('DEMO' + idx),
       name: label, user: user, kind: kind, chargePointId: activeChargerId));
     notifyListeners();
   }
