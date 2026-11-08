@@ -5,8 +5,32 @@ import 'package:blitz_app/ui/brand.dart';
 import 'package:blitz_app/screens/history_screen.dart';
 import 'package:blitz_app/screens/chargers_screen.dart';
 import 'package:blitz_app/screens/onboarding_screen.dart';
+import 'package:blitz_app/models/demo_store.dart';
+import 'package:blitz_app/services/session_exports.dart';
 
 void main() {
+  test('session history numbers, RFID owners and exports agree', () {
+    final store = BlitzDemoStore();
+    expect(store.sessions.length, 32);
+    final energy = store.sessions.fold<double>(0, (sum, row) => sum + row.kwh);
+    expect(energy, closeTo(561, 0.001));
+    expect(energy * store.tariff, closeTo(179.52, 0.001));
+    for (final session in store.sessions) {
+      if (session.user == 'Anna Berger') {
+        expect(session.tag, '04C9D12E3');
+      } else if (session.user == 'Ben Maier') {
+        expect(session.tag, '04A1B2C3D4');
+      }
+    }
+    final rows = SessionExportService.rows(store.sessions, store);
+    expect(rows.length, 32);
+    expect(SessionExportService.columns,
+      containsAll(['Nutzer', 'RFID', 'Dauer (Minuten)', 'Energie (kWh)']));
+    expect(rows.first[3], 'Anna Berger');
+    expect(rows.first[4], '04C9D12E3');
+    store.dispose();
+  });
+
   testWidgets('BLITZ has the five Base44 navigation areas', (tester) async {
     await tester.pumpWidget(const BlitzApp());
     expect(find.byType(BlitzLogo), findsOneWidget);
