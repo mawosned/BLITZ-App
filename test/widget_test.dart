@@ -29,6 +29,10 @@ void main() {
   });
 
   testWidgets('history has time periods, filter and CSV', (tester) async {
+    tester.view.physicalSize = const Size(470, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const BlitzApp());
     await tester.tap(find.text('Verlauf').last);
     await tester.pumpAndSettle();
