@@ -72,13 +72,16 @@ class Panel extends StatelessWidget {
   final Widget child;
   const Panel({super.key, required this.child});
   @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(17),
-    decoration: BoxDecoration(color: BlitzTheme.panel,
-      border: Border.all(color: BlitzTheme.border),
-      borderRadius: BorderRadius.circular(18)),
-    child: child,
+  Widget build(BuildContext context) => Material(
+    color: BlitzTheme.panel,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+      side: const BorderSide(color: BlitzTheme.border),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(17),
+      child: child,
+    ),
   );
 }
 
