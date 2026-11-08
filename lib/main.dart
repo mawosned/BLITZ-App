@@ -115,7 +115,7 @@ class Metric extends StatelessWidget {
 
 void demoMessage(BuildContext context, String action) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text(action + ' – Demo ohne echte Wallbox-Steuerung.')));
+    content: Text('$action – Demo ohne echte Wallbox-Steuerung.')));
 }
 
 class MainShell extends StatefulWidget {
@@ -193,7 +193,7 @@ class _MainShellState extends State<MainShell> {
       Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           const Text('Ladestrom'),
-          Text(currentAmps.round().toString() + ' A',
+          Text('${currentAmps.round()} A',
             style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
         ]),
         Slider(value: currentAmps, min: 6, max: 16, divisions: 10,
@@ -250,7 +250,7 @@ class _MainShellState extends State<MainShell> {
             '07.11.2026,Anna,****8C22,2.3\n'
             '07.11.2026,Ben,****7129,0.8\n';
           await Clipboard.setData(const ClipboardData(text: csv));
-          if (context.mounted) {
+          if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
               content: Text('Demo-CSV in die Zwischenablage kopiert.')));
           }
@@ -266,7 +266,7 @@ class _MainShellState extends State<MainShell> {
       Panel(child: ListTile(contentPadding: EdgeInsets.zero,
         leading: const Icon(Icons.bolt, color: BlitzTheme.mint),
         title: Text(session.$1),
-        subtitle: Text(session.$2 + ' · RFID zugeordnet'),
+        subtitle: Text('${session.$2} · RFID zugeordnet'),
         trailing: Text(session.$3),
       )),
       const SizedBox(height: 8),
@@ -413,7 +413,7 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const SectionTitle('Wallbox einrichten'),
         const SizedBox(height: 8),
-        Text('SCHRITT ' + (step + 1).toString() + ' VON 6',
+        Text('SCHRITT ${step + 1} VON 6',
           style: const TextStyle(color: BlitzTheme.muted, fontSize: 11)),
         const SizedBox(height: 12),
         LinearProgressIndicator(value: (step + 1) / 6,
@@ -422,8 +422,11 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
         Expanded(child: SingleChildScrollView(child: stepContent())),
         SizedBox(width: double.infinity, child: FilledButton(
           onPressed: () {
-            if (step == 5) Navigator.of(context).pop();
-            else setState(() => step++);
+            if (step == 5) {
+              Navigator.of(context).pop();
+            } else {
+              setState(() => step++);
+            }
           },
           child: Text(step == 5 ? 'Zur Übersicht' : 'Weiter (Demo)'),
         )),
@@ -432,7 +435,8 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
   );
 
   Widget stepContent() {
-    if (step == 0) return Column(children: [
+    switch (step) {
+    case 0: return Column(children: [
       const SizedBox(height: 30),
       const Icon(Icons.bolt, color: BlitzTheme.mint, size: 68),
       const SizedBox(height: 14),
@@ -457,19 +461,19 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
         textAlign: TextAlign.center,
         style: TextStyle(color: BlitzTheme.amber, fontSize: 12)),
     ]);
-    if (step == 1) return Column(children: [
+    case 1: return Column(children: [
       const SectionTitle('Gefundene Wallboxen', subtitle: 'Nur simulierte Bluetooth-Geräte'),
       const SizedBox(height: 18),
       for (final name in const ['BLITZ 11', 'BLITZ 22']) ...[
         Panel(child: ListTile(contentPadding: EdgeInsets.zero,
-          title: Text(name + ' · Demo'),
+          title: Text('$name · Demo'),
           subtitle: const Text('Seriennummer nur Platzhalter'),
           leading: const Icon(Icons.bluetooth, color: BlitzTheme.mint),
           onTap: () => setState(() => step++))),
         const SizedBox(height: 10),
       ],
     ]);
-    if (step == 2) return const Panel(child: Column(children: [
+    case 2: return const Panel(child: Column(children: [
       Icon(Icons.check_circle_outline, size: 62, color: BlitzTheme.mint),
       SizedBox(height: 18),
       SectionTitle('Verbunden (simuliert)'),
@@ -477,7 +481,7 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
       Text('Keine echte Bluetooth-Verbindung hergestellt.',
         style: TextStyle(color: BlitzTheme.amber)),
     ]));
-    if (step == 3) return Column(children: [
+    case 3: return Column(children: [
       const SectionTitle('Netzwerk verbinden',
         subtitle: 'Wähle WLAN oder Ethernet'),
       const SizedBox(height: 15),
@@ -492,8 +496,8 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
         const SizedBox(height: 10),
       ],
     ]);
-    if (step == 4) return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      SectionTitle(network + ' verbinden'),
+    case 4: return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SectionTitle('$network verbinden'),
       const SizedBox(height: 12),
       const Text('Noch keine Hardwareübertragung.',
         style: TextStyle(color: BlitzTheme.amber)),
@@ -511,7 +515,7 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
         ' → Übertragung via BLE → Verbindungsprüfung.',
         style: TextStyle(color: BlitzTheme.muted))),
     ]);
-    return const Panel(child: Column(children: [
+    default: return const Panel(child: Column(children: [
       Icon(Icons.check_circle, color: BlitzTheme.mint, size: 64),
       SizedBox(height: 16),
       SectionTitle('Einrichtung abgeschlossen (Demo)'),
@@ -519,6 +523,7 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
       Text('Dies ist eine Vorschau. Es wurde keine echte Wallbox konfiguriert.',
         textAlign: TextAlign.center),
     ]));
+    }
   }
 }
 
