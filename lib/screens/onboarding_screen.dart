@@ -241,7 +241,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ? 'Verbinde die Wallbox mit deinem WLAN.'
               : 'Verbinde die Wallbox per Netzwerkkabel mit deinem Router.'),
           const SizedBox(height: 16),
-          const BNotice('Netzwerkkabel erkannt (simuliert)', icon: Icons.check_circle_outline),
+          if (network != 'WLAN')
+            const BNotice('Netzwerkkabel erkannt (simuliert)',
+              icon: Icons.check_circle_outline)
+          else
+            const BNotice('WLAN-Zugangsdaten werden lokal vorbereitet (Demo).',
+              icon: Icons.wifi),
           if (network == 'WLAN') ...[
             const SizedBox(height: 14),
             TextField(controller: ssid,
