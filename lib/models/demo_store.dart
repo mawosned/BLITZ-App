@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/blitz_live_api.dart';
 import '../config/build_config.dart';
 
@@ -61,6 +62,49 @@ class ChargingPoint {
 }
 
 class BlitzDemoStore extends ChangeNotifier {
+  static const firstRunKey = 'blitz_demo_setup_finished_v1';
+  final SharedPreferencesAsync _preferences = SharedPreferencesAsync();
+  bool firstRunLoaded = false;
+  bool firstRunComplete = false;
+
+  Future<void> loadFirstRun() async {
+    try {
+      firstRunComplete = await _preferences.getBool(firstRunKey) ?? false;
+    } catch (_) {
+      // Do not bypass setup silently if local preferences are unavailable.
+      firstRunComplete = false;
+    } finally {
+      firstRunLoaded = true;
+      notifyListeners();
+    }
+  }
+
+  Future<void> finishFirstRun({String model = 'BLITZ 11'}) async {
+    if (model == 'BLITZ 22') {
+      activeChargerId = 'BLITZ-22-GARAGE';
+      // The existing offline BLITZ 22 demo entry becomes a paired demo device.
+      chargers.firstWhere((c) => c.id == activeChargerId).online = true;
+    } else {
+      activeChargerId = 'BLITZ-11-ZUHAUSE';
+    }
+    firstRunComplete = true;
+    notifyListeners();
+    try {
+      await _preferences.setBool(firstRunKey, true);
+    } catch (_) {
+      // The user can still explore the current session.
+    }
+  }
+
+  Future<void> replayFirstRun() async {
+    if (liveMode) return;
+    firstRunComplete = false;
+    notifyListeners();
+    try {
+      await _preferences.remove(firstRunKey);
+    } catch (_) {}
+  }
+
   final List<BlitzCharger> chargers = [
     BlitzCharger(id: 'BLITZ-11-ZUHAUSE', name: 'BLITZ Zuhause', model: 'BLITZ 11',
       serial: 'WAC11-4F2A-8831'),
