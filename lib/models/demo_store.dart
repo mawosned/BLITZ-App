@@ -52,6 +52,12 @@ class BlitzSchedule {
   bool enabled;
 }
 
+class ChargingPoint {
+  const ChargingPoint(this.seconds, this.kw);
+  final int seconds;
+  final double kw;
+}
+
 class BlitzDemoStore extends ChangeNotifier {
   final List<BlitzCharger> chargers = [
     BlitzCharger(id: 'BLITZ-11-ZUHAUSE', name: 'BLITZ Zuhause', model: 'BLITZ 11',
@@ -117,6 +123,21 @@ class BlitzDemoStore extends ChangeNotifier {
   bool installerProtected = false;
   String? installerPin;
   int demoTick = 0;
+  // Demo model: three-phase 230 V per phase. Actual measured kW will
+  // come from OCPP MeterValues when hardware integration is implemented.
+  static const int demoPhases = 3;
+  static const double demoVolts = 230;
+  final List<ChargingPoint> chargingCurve = [];
+  double get targetPowerKw => (demoPhases * demoVolts * currentAmps / 1000)
+      .clamp(0.0, active.maxKw);
+  double get displayedPowerKw => charging ? targetPowerKw : 0.0;
+  void _recordPower(double kw) {
+    if (chargingCurve.isNotEmpty &&
+        chargingCurve.last.seconds == chargingElapsedSeconds) {
+      chargingCurve.removeLast();
+    }
+    chargingCurve.add(ChargingPoint(chargingElapsedSeconds, kw));
+  }
 
   BlitzCharger get active => chargers.firstWhere((c) => c.id == activeChargerId,
       orElse: () => chargers.first);
@@ -146,7 +167,14 @@ class BlitzDemoStore extends ChangeNotifier {
     activeChargerId = id;
     notifyListeners();
   }
-  void setCurrent(double amps) { currentAmps = amps.round(); notifyListeners(); }
+  void setCurrent(double amps) {
+    final next = amps.round().clamp(6, active.maxAmps);
+    if (next == currentAmps) return;
+    if (charging) _recordPower(displayedPowerKw);
+    currentAmps = next;
+    if (charging) _recordPower(targetPowerKw);
+    notifyListeners();
+  }
   void toggleCharging() {
     if (!active.online) return;
     if (!charging) {
@@ -154,10 +182,14 @@ class BlitzDemoStore extends ChangeNotifier {
       chargingElapsedSeconds = 0;
       chargingEnergyKwh = 0;
       chargingStartedAt = DateTime.now();
+      chargingCurve
+        ..clear()
+        ..add(const ChargingPoint(0, 0))
+        ..add(ChargingPoint(2, targetPowerKw));
       _demoChargeTimer?.cancel();
       _demoChargeTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         chargingElapsedSeconds += 1;
-        chargingEnergyKwh = chargingElapsedSeconds * 3.3 / 3600;
+        chargingEnergyKwh += targetPowerKw / 3600;
         notifyListeners();
       });
     } else {
@@ -182,6 +214,7 @@ class BlitzDemoStore extends ChangeNotifier {
     }
     charging = false;
     chargingStartedAt = null;
+    chargingCurve.clear();
   }
   void setTariff(double value) { tariff = value; notifyListeners(); }
   void setLanguage(bool value) { german = value; notifyListeners(); }
