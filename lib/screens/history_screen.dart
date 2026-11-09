@@ -28,8 +28,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
   void refresh() { if (mounted) setState(() {}); }
 
   List<BlitzSession> get results {
-    final latest = widget.store.sessions.isNotEmpty
-        ? widget.store.sessions.first.date : DateTime.now();
+    final latest = widget.store.visibleSessions.isNotEmpty
+        ? widget.store.visibleSessions.first.date : DateTime.now();
     final from = range == null ? latest.subtract(Duration(
         days: period == 0 ? 7 : period == 1 ? 30 : 365))
         : DateTime(range!.start.year, range!.start.month, range!.start.day,
@@ -37,7 +37,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final to = range == null ? latest.add(const Duration(days: 1))
         : DateTime(range!.end.year, range!.end.month, range!.end.day,
             untilTime.hour, untilTime.minute, 59, 999);
-    return widget.store.sessions.where((s) =>
+    return widget.store.visibleSessions.where((s) =>
       !s.date.isBefore(from) && !s.date.isAfter(to) &&
       (charger.isEmpty || s.chargerId == charger) &&
       (user.isEmpty || s.user == user) &&
@@ -121,8 +121,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final displayedEnergy = total;
     final displayedCount = matches.length;
     final displayedPrice = displayedEnergy * widget.store.tariff;
-    final anchor = widget.store.sessions.isEmpty
-        ? DateTime.now() : widget.store.sessions.first.date;
+    final anchor = widget.store.visibleSessions.isEmpty
+        ? DateTime.now() : widget.store.visibleSessions.first.date;
     final chartFrom = range?.start ?? anchor.subtract(
       Duration(days: period == 0 ? 6 : period == 1 ? 29 : 364));
     final chartTo = range?.end ?? anchor;
@@ -187,7 +187,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             isExpanded: true, value: charger,
             items: [
               const DropdownMenuItem(value: '', child: Text('Alle Wallboxen')),
-              for (final c in widget.store.chargers)
+              for (final c in widget.store.visibleChargers)
                 DropdownMenuItem(value: c.id, child: Text(c.name)),
             ],
             onChanged: (value) => setState(() => charger = value ?? ''),
@@ -198,7 +198,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             isExpanded: true, value: user,
             items: [
               const DropdownMenuItem(value: '', child: Text('Alle Nutzer')),
-              for (final name in widget.store.sessions.map((s) => s.user).toSet())
+              for (final name in widget.store.visibleSessions.map((s) => s.user).toSet())
                 DropdownMenuItem(value: name, child: Text(name)),
             ],
             onChanged: (value) => setState(() => user = value ?? ''),
@@ -209,7 +209,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             isExpanded: true, value: tag,
             items: [
               const DropdownMenuItem(value: '', child: Text('Alle RFID-Tags')),
-              for (final uid in widget.store.sessions.map((s) => s.tag).where((v) => v.isNotEmpty).toSet())
+              for (final uid in widget.store.visibleSessions.map((s) => s.tag).where((v) => v.isNotEmpty).toSet())
                 DropdownMenuItem(value: uid, child: Text(uid)),
             ],
             onChanged: (value) => setState(() => tag = value ?? ''),
@@ -317,8 +317,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ]),
       ),
       const SizedBox(height: 13),
-      const BNotice('Die Demo-Exporte verwenden nur angezeigte, gefilterte Daten. '
-        'Echte Ladesessions werden später sicher vom Backend geladen.'),
+      BNotice(widget.store.liveMode
+        ? 'LIVE / LESEMODUS: Es werden nur abgeschlossene, vom Backend gelesene Sessions exportiert. Keine eichrechtliche Bestätigung.'
+        : 'Die Demo-Exporte verwenden nur angezeigte, gefilterte Daten. Echte Ladesessions werden später sicher vom Backend geladen.'),
     ]);
   }
 
@@ -336,8 +337,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
             s.date.minute.toString().padLeft(2, '0'),
           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
-        Text(widget.store.chargers.firstWhere((c) => c.id == s.chargerId,
-            orElse: () => widget.store.chargers.first).name + ' · ' +
+        Text(widget.store.visibleChargers.firstWhere((c) => c.id == s.chargerId,
+            orElse: () => widget.store.visibleChargers.first).name + ' · ' +
           s.durationMinutes.toString() + ' min',
           style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
         const SizedBox(height: 5),
