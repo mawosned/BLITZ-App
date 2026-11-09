@@ -144,7 +144,9 @@ class _DashboardScreenState extends State<DashboardScreen>
             const SizedBox(height: 16),
             SizedBox(width: double.infinity,
               child: BButton(
-                label: store.charging ? 'Laden stoppen' : 'Laden starten',
+                label: store.liveMode
+                  ? 'Steuerung noch nicht freigegeben'
+                  : (store.charging ? 'Laden stoppen' : 'Laden starten'),
                 icon: store.charging ? Icons.stop : Icons.play_arrow,
                 onPressed: !store.liveMode && current.online ? store.toggleCharging : null,
               )),
@@ -161,6 +163,9 @@ class _DashboardScreenState extends State<DashboardScreen>
           ]),
         ),
         const SizedBox(height: 14),
+        if (store.liveMode) const BNotice(
+          'Stromregelung im Live-Modus gesperrt, bis OCPP-Kommandos und echte Messwertbestätigung sicher getestet wurden.'),
+        if (!store.liveMode) ...[
         BCard(child: Column(children: [
           Row(children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -197,6 +202,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               style: const TextStyle(fontSize: 9, color: BlitzStyle.mint)),
           ]),
         ])),
+        ],
         const SizedBox(height: 14),
         BCard(onTap: widget.openSchedule, child: Row(children: [
           Container(padding: const EdgeInsets.all(11),
