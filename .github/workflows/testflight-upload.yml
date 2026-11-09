@@ -25,6 +25,25 @@ jobs:
       ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode 26 (required by App Store Connect)
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          xcodes=(/Applications/Xcode_26*.app)
+          if [[ ${#xcodes[@]} -eq 0 ]]; then
+            echo "::error title=Xcode 26 not installed::GitHub macOS runner has no Xcode 26 installation."
+            exit 1
+          fi
+          selected=$(printf '%s\n' "${xcodes[@]}" | sort | tail -n 1)
+          sudo xcode-select -s "$selected/Contents/Developer"
+          xcodebuild -version
+          sdk_version=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "Selected iOS SDK: $sdk_version"
+          if [[ "${sdk_version%%.*}" -lt 26 ]]; then
+            echo "::error title=Outdated iOS SDK::App Store Connect requires iOS SDK 26+, got $sdk_version"
+            exit 1
+          fi
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
