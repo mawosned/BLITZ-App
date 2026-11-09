@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:blitz_app/main.dart';
 import 'package:blitz_app/ui/brand.dart';
 import 'package:blitz_app/screens/history_screen.dart';
@@ -10,6 +11,13 @@ import 'package:blitz_app/services/session_exports.dart';
 import 'package:blitz_app/services/rfid_exports.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({BlitzDemoStore.firstRunKey: true}));
+
+  Future<void> openPairedDemo(WidgetTester tester) async {
+    await tester.pumpWidget(const BlitzApp());
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+  }
   test('session history numbers, RFID owners and exports agree', () {
     final store = BlitzDemoStore();
     expect(store.sessions.length, 32);
