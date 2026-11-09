@@ -33,10 +33,6 @@ class ChargingPdfReport {
     const slate = PdfColor.fromInt(0xFF61757A);
     const pale = PdfColor.fromInt(0xFFE9F7F2);
 
-    pw.Widget cell(String text, {bool bold = false}) => pw.Text(text,
-        style: pw.TextStyle(fontSize: 8,
-          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
-          color: navy));
     pw.Widget metric(String name, String value) => pw.Container(
       padding: const pw.EdgeInsets.all(11),
       decoration: pw.BoxDecoration(color: pale,
@@ -112,8 +108,8 @@ class ChargingPdfReport {
             for (final s in source)
               [
                 '${_date(s.date)}\n${_time(s.date)}',
-                store.chargers.firstWhere((c) => c.id == s.chargerId,
-                  orElse: () => store.chargers.first).name,
+                store.visibleChargers.firstWhere((c) => c.id == s.chargerId,
+                  orElse: () => store.visibleChargers.first).name,
                 '${s.user}\n${s.tag.isEmpty ? "ohne RFID" : s.tag}',
                 '${s.durationMinutes} min',
                 _number(s.kwh, 3),
@@ -154,8 +150,9 @@ class ChargingPdfReport {
                 style: const pw.TextStyle(fontSize: 8.5, color: slate)),
               pw.SizedBox(height: 5),
               pw.Text(
-                'DEMO: Alle enthaltenen Ladedaten sind simuliert. '
-                'Kein geeichter Messnachweis und keine Rechnung.',
+                store.liveMode
+                  ? 'LIVE / TESTSYSTEM: Ladedaten vom OCPP-Backend. Kein geeichter Messnachweis und keine Rechnung.'
+                  : 'DEMO: Alle enthaltenen Ladedaten sind simuliert. Kein geeichter Messnachweis und keine Rechnung.',
                 style: pw.TextStyle(fontSize: 8.5,
                   fontWeight: pw.FontWeight.bold, color: navy)),
             ]),

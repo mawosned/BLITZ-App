@@ -30,6 +30,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
   void refresh() { if (mounted) setState(() {}); }
 
+  Future<void> connectStaging() async {
+    final controller = TextEditingController();
+    final password = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('BLITZ Testserver'),
+        content: Column(mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Nur Lesemodus. Anmeldung mit dem separaten BLITZ-Testpasswort, nicht mit dem OCPP-Adminschlüssel.'),
+            const SizedBox(height: 12),
+            TextField(controller: controller, obscureText: true,
+              decoration: const InputDecoration(labelText: 'Testpasswort'),
+              onSubmitted: (value) => Navigator.pop(ctx, value)),
+          ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx),
+            child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text),
+            child: const Text('Verbinden')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || password == null || password.isEmpty) return;
+    try {
+      await widget.store.connectLive(password);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Walectra-Staging verbunden – nur Lesen.')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e.toString().replaceFirst('Bad state: ', ''))));
+      }
+    }
+  }
+
   Future<String?> inputPin(String title) async {
     final controller = TextEditingController();
     final result = await showDialog<String>(
@@ -114,6 +152,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
     padding: const EdgeInsets.fromLTRB(7, 14, 7, 30), children: [
       const BHeading('Einstellungen'),
       const SizedBox(height: 14),
+      BCard(glow: widget.store.liveMode, child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Walectra-Testserver', style: TextStyle(
+            fontSize: 13, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          Text(widget.store.liveMode
+            ? 'LIVE / LESEN · Keine Fernsteuerung freigegeben'
+            : 'Demo aktiv · Echte Wallbox-Daten nach Anmeldung',
+            style: TextStyle(fontSize: 10,
+              color: BlitzStyle.muted(context))),
+          const SizedBox(height: 10),
+          if (widget.store.liveError != null)
+            BNotice('Server: ${widget.store.liveError}', warning: true),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: BButton(
+            label: widget.store.liveLoading ? 'Verbinde…'
+              : widget.store.liveMode ? 'Testserver trennen'
+              : 'Mit Testserver verbinden',
+            icon: widget.store.liveMode
+                ? Icons.link_off : Icons.cloud_outlined,
+            onPressed: widget.store.liveLoading ? null
+              : widget.store.liveMode
+                ? widget.store.disconnectLive : connectStaging)),
+          if (widget.store.liveMode) ...[
+            const SizedBox(height: 9),
+            SizedBox(width: double.infinity, child: BButton(
+              label: 'Serverdaten aktualisieren', icon: Icons.sync,
+              filled: false, compact: true,
+              onPressed: widget.store.refreshLive)),
+          ],
+        ])),
+      const SizedBox(height: 11),
       BCard(child: Row(children: [
         Container(width: 40, height: 40, alignment: Alignment.center,
           decoration: BoxDecoration(color: BlitzStyle.mint.withAlpha(23),

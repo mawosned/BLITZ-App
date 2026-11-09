@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import '../services/blitz_live_api.dart';
 
 class BlitzCharger {
   BlitzCharger({required this.id, required this.name, required this.model,
@@ -122,6 +123,149 @@ class BlitzDemoStore extends ChangeNotifier {
   bool german = true;
   bool installerProtected = false;
   String? installerPin;
+  final BlitzLiveApi liveApi = BlitzLiveApi();
+  bool liveMode = false;
+  bool liveLoading = false;
+  bool liveTransactionOpen = false;
+  String? liveError;
+  double? livePowerKw;
+  DateTime? liveFetchedAt;
+  List<BlitzCharger> liveChargers = [];
+  List<BlitzSession> liveSessions = [];
+  Timer? _liveRefresh;
+  bool _refreshBusy = false;
+
+  List<BlitzCharger> get visibleChargers =>
+      liveMode ? liveChargers : chargers;
+  List<BlitzSession> get visibleSessions =>
+      liveMode ? liveSessions : sessions;
+
+  Future<void> connectLive(String password) async {
+    if (charging) _stopDemoCharging(save: true);
+    liveLoading = true;
+    notifyListeners();
+    try {
+      await liveApi.login(password);
+      await _loadLiveData();
+      if (liveChargers.isEmpty) {
+        throw StateError('Keine freigegebene Wallbox auf dem Testserver gefunden.');
+      }
+      liveMode = true;
+      activeChargerId = liveChargers.first.id;
+      await refreshLive();
+      _liveRefresh?.cancel();
+      _liveRefresh = Timer.periodic(const Duration(seconds: 15), (_) {
+        refreshLive();
+      });
+    } catch (_) {
+      liveApi.disconnect();
+      liveMode = false;
+      liveChargers = [];
+      liveSessions = [];
+      activeChargerId = chargers.first.id;
+      rethrow;
+    } finally {
+      liveLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _loadLiveData() async {
+    final devices = await liveApi.get('/chargers') as List<dynamic>;
+    final history = await liveApi.get('/sessions?limit=200')
+        as Map<String, dynamic>;
+    final nextChargers = devices.map((raw) {
+      final m = raw as Map<String, dynamic>;
+      final id = m['charge_point_id']?.toString() ?? '';
+      return BlitzCharger(
+        id: id, name: id, serial: id,
+        model: (m['model'] ?? m['vendor'] ?? 'OCPP 1.6J').toString(),
+        online: m['online'] == true,
+        firmware: '–',
+        maxKw: 11, maxAmps: 16,
+        lastSeen: m['last_seen']?.toString() ?? 'unbekannt',
+      );
+    }).where((c) => c.id.isNotEmpty).toList();
+    final validIds = nextChargers.map((e) => e.id).toSet();
+    final rows = (history['items'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
+    final nextSessions = <BlitzSession>[];
+    for (final m in rows) {
+      // Open transactions without a final meter value are not billable.
+      if (m['status'] != 'completed' || m['energy_kwh'] == null) continue;
+      final date = DateTime.tryParse(m['started_at']?.toString() ?? '');
+      if (date == null) continue;
+      final cp = m['charge_point_id']?.toString() ?? '';
+      if (!validIds.contains(cp)) continue;
+      final seconds = (m['duration_seconds'] as num?)?.toInt() ?? 0;
+      nextSessions.add(BlitzSession(
+        date: date.toLocal(), user: (m['user_name'] ?? 'Unbekannt').toString(),
+        tag: (m['rfid_tag'] ?? '').toString(), chargerId: cp,
+        kwh: (m['energy_kwh'] as num).toDouble(),
+        durationMinutes: (seconds / 60).ceil(),
+      ));
+    }
+    liveChargers = nextChargers;
+    liveSessions = nextSessions;
+    liveFetchedAt = DateTime.now();
+    liveError = null;
+    if (nextChargers.isNotEmpty &&
+        !nextChargers.any((c) => c.id == activeChargerId)) {
+      activeChargerId = nextChargers.first.id;
+    }
+    notifyListeners();
+  }
+
+  Future<void> refreshLive() async {
+    if (!liveMode && !liveApi.connected || _refreshBusy) return;
+    _refreshBusy = true;
+    try {
+      await _loadLiveData();
+      if (liveChargers.isNotEmpty) {
+        final raw = await liveApi.get(
+          '/chargers/${Uri.encodeComponent(activeChargerId)}/live')
+          as Map<String, dynamic>;
+        liveTransactionOpen = raw['ocpp_transaction_open'] == true;
+        livePowerKw = null;
+        final readings = (raw['last_meter_readings'] as List<dynamic>? ?? []);
+        for (final item in readings) {
+          final sample = item as Map<String, dynamic>;
+          if (sample['measurand'] != 'Power.Active.Import') continue;
+          final value = double.tryParse(sample['value']?.toString() ?? '');
+          if (value == null) continue;
+          final unit = sample['unit']?.toString() ?? '';
+          if (unit == 'W') livePowerKw = value / 1000;
+          if (unit == 'kW') livePowerKw = value;
+          break;
+        }
+      }
+      liveError = null;
+    } catch (e) {
+      liveError = e.toString().replaceFirst('Bad state: ', '');
+      livePowerKw = null;
+      liveTransactionOpen = false;
+      for (final c in liveChargers) { c.online = false; }
+      if (!liveMode) rethrow;
+    } finally {
+      _refreshBusy = false;
+      notifyListeners();
+    }
+  }
+
+  void disconnectLive() {
+    _liveRefresh?.cancel();
+    _liveRefresh = null;
+    liveApi.disconnect();
+    liveMode = false;
+    liveError = null;
+    livePowerKw = null;
+    liveTransactionOpen = false;
+    liveChargers = [];
+    liveSessions = [];
+    activeChargerId = chargers.first.id;
+    notifyListeners();
+  }
+
   int demoTick = 0;
   // Demo model: three-phase 230 V per phase. Actual measured kW will
   // come from OCPP MeterValues when hardware integration is implemented.
@@ -135,12 +279,13 @@ class BlitzDemoStore extends ChangeNotifier {
     chargingCurve.add(ChargingPoint(chargingElapsedSeconds, kw));
   }
 
-  BlitzCharger get active => chargers.firstWhere((c) => c.id == activeChargerId,
-      orElse: () => chargers.first);
+  BlitzCharger get active => visibleChargers.firstWhere(
+    (c) => c.id == activeChargerId, orElse: () => visibleChargers.first);
   String get activeLabel => active.name;
   void selectCharger(String id) {
     if (charging) _stopDemoCharging(save: true);
     activeChargerId = id;
+    if (liveMode) refreshLive();
     notifyListeners();
   }
   void renameCharger(BlitzCharger c, String name) {
@@ -164,6 +309,7 @@ class BlitzDemoStore extends ChangeNotifier {
     notifyListeners();
   }
   void setCurrent(double amps) {
+    if (liveMode) return; // Physical current control is NOT authorized yet.
     final next = amps.round().clamp(6, active.maxAmps);
     if (next == currentAmps) return;
     if (charging) _recordPower(displayedPowerKw);
@@ -172,6 +318,7 @@ class BlitzDemoStore extends ChangeNotifier {
     notifyListeners();
   }
   void toggleCharging() {
+    if (liveMode) return; // Physical remote start/stop is NOT authorized yet.
     if (!active.online) return;
     if (!charging) {
       charging = true;
@@ -240,6 +387,8 @@ class BlitzDemoStore extends ChangeNotifier {
   @override
   void dispose() {
     _demoChargeTimer?.cancel();
+    _liveRefresh?.cancel();
+    liveApi.dispose();
     super.dispose();
   }
 }

@@ -1,0 +1,19 @@
+name: Flutter BLITZ integration CI
+on:
+  push:
+    branches: [feature/live-readonly-staging]
+  pull_request:
+    branches: [main]
+jobs:
+  flutter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter create . --platforms=web --project-name blitz_app
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - run: flutter build web --release

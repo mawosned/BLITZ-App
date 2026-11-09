@@ -136,7 +136,14 @@ class _BlitzShellState extends State<BlitzShell> {
             child: SafeArea(bottom: false, child: Row(children: [
               const BlitzLogo(width: 84),
               const Spacer(),
-              const DemoPill(),
+              AnimatedBuilder(
+                animation: widget.store,
+                builder: (_, __) => widget.store.liveMode
+                  ? const Text('● LIVE / LESEN', style: TextStyle(
+                      fontSize: 9, color: BlitzStyle.mint,
+                      fontWeight: FontWeight.w800))
+                  : const DemoPill(),
+              ),
               const SizedBox(width: 7),
               InkWell(
                 onTap: () => widget.darkMode.value = !widget.darkMode.value,
