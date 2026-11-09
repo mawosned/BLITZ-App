@@ -62,7 +62,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const BlitzApp());
+    await openPairedDemo(tester);
     await tester.pump(const Duration(seconds: 2));
     await tester.pump();
     expect(find.text('Willkommen bei BLITZ'), findsOneWidget);
@@ -83,7 +83,7 @@ void main() {
   });
 
   testWidgets('BLITZ has the five Base44 navigation areas', (tester) async {
-    await tester.pumpWidget(const BlitzApp());
+    await openPairedDemo(tester);
     expect(find.byType(BlitzLogo), findsOneWidget);
     expect(find.text('Start'), findsWidgets);
     expect(find.text('Verlauf'), findsWidgets);
@@ -95,7 +95,7 @@ void main() {
   });
 
   testWidgets('theme changes between dark and light', (tester) async {
-    await tester.pumpWidget(const BlitzApp());
+    await openPairedDemo(tester);
     expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
     await tester.tap(find.byIcon(Icons.light_mode_outlined));
     await tester.pumpAndSettle();
@@ -108,7 +108,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const BlitzApp());
+    await openPairedDemo(tester);
     await tester.tap(find.text('Verlauf').last);
     await tester.pumpAndSettle();
     expect(find.byType(HistoryScreen), findsOneWidget);
@@ -119,7 +119,7 @@ void main() {
   });
 
   testWidgets('onboarding has 11 steps and nearby device option', (tester) async {
-    await tester.pumpWidget(const BlitzApp());
+    await openPairedDemo(tester);
     await tester.tap(find.text('Wallboxen').last);
     await tester.pumpAndSettle();
     expect(find.byType(ChargersScreen), findsOneWidget);
@@ -135,7 +135,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const BlitzApp());
+    await openPairedDemo(tester);
     await tester.tap(find.text('Einstellungen').last);
     await tester.pumpAndSettle();
     expect(find.text('Installer-Einstellungen'), findsOneWidget);
