@@ -209,15 +209,30 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
             child: Slider(
               min: 6, max: current.maxAmps.toDouble(),
+              divisions: current.maxAmps - 6,
               value: store.currentAmps.clamp(6, current.maxAmps).toDouble(),
               onChanged: store.liveMode ? null : store.setCurrent,
             )),
-          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Text('6 A', style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
-            Text('10 A', style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
-            Text(current.maxAmps.toString() + ' A',
-              style: const TextStyle(fontSize: 9, color: BlitzStyle.mint)),
-          ]),
+          // A Flutter Slider includes horizontal track padding. The 10 A
+          // tick must be at 40% of a 6..16 A track, NOT at the center (11 A).
+          LayoutBuilder(builder: (context, constraints) {
+            final span = current.maxAmps - 6;
+            final usable = (constraints.maxWidth - 48)
+                .clamp(0.0, double.infinity).toDouble();
+            final tenPosition = 24 + usable * (4 / span);
+            final labelLeft = (tenPosition - 13).clamp(
+              0.0, (constraints.maxWidth - 30)
+                  .clamp(0.0, double.infinity)).toDouble();
+            return SizedBox(height: 17, child: Stack(children: [
+              Positioned(left: 0, child: Text('6 A',
+                style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context)))),
+              if (current.maxAmps > 10)
+                Positioned(left: labelLeft, child: Text('10 A',
+                  style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context)))),
+              Positioned(right: 0, child: Text('${current.maxAmps} A',
+                style: const TextStyle(fontSize: 9, color: BlitzStyle.mint))),
+            ]));
+          }),
         ])),
         ],
         const SizedBox(height: 14),

@@ -41,3 +41,4 @@ jobs:
           test -d build/ios/iphoneos/Runner.app
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' build/ios/iphoneos/Runner.app/Info.plist
           /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' build/ios/iphoneos/Runner.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' build/ios/iphoneos/Runner.app/Info.plist

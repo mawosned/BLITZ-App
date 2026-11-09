@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'models/demo_store.dart';
@@ -6,6 +7,7 @@ import 'screens/dashboard_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/installer_screen.dart';
 import 'screens/onboarding_screen.dart';
+import 'screens/first_run_setup_screen.dart';
 import 'screens/schedule_screen.dart';
 import 'screens/settings_screen.dart';
 import 'ui/brand.dart';
@@ -74,6 +76,30 @@ class BlitzShell extends StatefulWidget {
 
 class _BlitzShellState extends State<BlitzShell> {
   int selected = 0;
+  bool splashVisible = true;
+  Timer? splashTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.store.addListener(_onStoreChanged);
+    widget.store.loadFirstRun();
+    splashTimer = Timer(const Duration(milliseconds: 1900), () {
+      if (mounted) setState(() => splashVisible = false);
+    });
+  }
+
+  void _onStoreChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    splashTimer?.cancel();
+    widget.store.removeListener(_onStoreChanged);
+    super.dispose();
+  }
+
   void openOnboarding() => Navigator.of(context).push(
     MaterialPageRoute<void>(builder: (_) => OnboardingScreen(store: widget.store)),
   );
@@ -114,6 +140,36 @@ class _BlitzShellState extends State<BlitzShell> {
 
   @override
   Widget build(BuildContext context) {
+    if (splashVisible || !widget.store.firstRunLoaded) {
+      return Scaffold(
+        backgroundColor: const Color(0xFF030809),
+        body: Center(child: Column(
+          mainAxisSize: MainAxisSize.min, children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: .15, end: 1),
+              duration: const Duration(milliseconds: 1400),
+              curve: Curves.easeOutCubic,
+              builder: (context, value, child) => Opacity(
+                opacity: value,
+                child: Transform.scale(
+                  scale: .78 + .22 * value, child: child)),
+              child: const BlitzLogo(width: 225),
+            ),
+            const SizedBox(height: 27),
+            const Text('SMARTES LADEN. EINFACH BLITZ.',
+              style: TextStyle(
+                fontSize: 10, letterSpacing: 3.2,
+                color: BlitzStyle.mint, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 60),
+            const SizedBox(height: 18, width: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2, color: BlitzStyle.mint)),
+          ])),
+      );
+    }
+    if (!widget.store.firstRunComplete && !widget.store.liveMode) {
+      return FirstRunSetupScreen(store: widget.store);
+    }
     final items = const [
       (Icons.home_outlined, Icons.home, 'Start'),
       (Icons.bar_chart_outlined, Icons.bar_chart, 'Verlauf'),

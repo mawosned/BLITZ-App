@@ -29,6 +29,7 @@ path = Path('ios/Runner/Info.plist')
 info = plistlib.loads(path.read_bytes())
 info['CFBundleDisplayName'] = 'BLITZ'
 info['CFBundleName'] = 'BLITZ'
+info['NSCameraUsageDescription'] = 'BLITZ benötigt die Kamera, um den QR-Code deiner Wallbox einzulesen. In der Demo werden keine Codes übernommen.'
 path.write_bytes(plistlib.dumps(info))
 PY
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:blitz_app/main.dart';
 import 'package:blitz_app/ui/brand.dart';
 import 'package:blitz_app/screens/history_screen.dart';
@@ -10,6 +11,13 @@ import 'package:blitz_app/services/session_exports.dart';
 import 'package:blitz_app/services/rfid_exports.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({BlitzDemoStore.firstRunKey: true}));
+
+  Future<void> openPairedDemo(WidgetTester tester) async {
+    await tester.pumpWidget(const BlitzApp());
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+  }
   test('session history numbers, RFID owners and exports agree', () {
     final store = BlitzDemoStore();
     expect(store.sessions.length, 32);
@@ -47,8 +55,35 @@ void main() {
     store.dispose();
   });
 
-  testWidgets('BLITZ has the five Base44 navigation areas', (tester) async {
+  testWidgets('first launch finds a dummy charger through animated BLE setup',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(470, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const BlitzApp());
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.text('Willkommen bei BLITZ'), findsOneWidget);
+    expect(find.text('Über Bluetooth suchen'), findsOneWidget);
+    expect(find.text('QR-Code scannen'), findsOneWidget);
+    await tester.tap(find.text('Über Bluetooth suchen'));
+    await tester.pump();
+    expect(find.text('Wallbox wird gesucht'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    expect(find.text('BLITZ gefunden!'), findsOneWidget);
+    await tester.tap(find.text('BLITZ verbinden'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump();
+    expect(find.text('BLITZ Zuhause'), findsWidgets);
+    expect(find.text('Start'), findsWidgets);
+  });
+
+  testWidgets('BLITZ has the five Base44 navigation areas', (tester) async {
+    await openPairedDemo(tester);
     expect(find.byType(BlitzLogo), findsOneWidget);
     expect(find.text('Start'), findsWidgets);
     expect(find.text('Verlauf'), findsWidgets);
@@ -60,7 +95,7 @@ void main() {
   });
 
   testWidgets('theme changes between dark and light', (tester) async {
-    await tester.pumpWidget(const BlitzApp());
+    await openPairedDemo(tester);
     expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
     await tester.tap(find.byIcon(Icons.light_mode_outlined));
     await tester.pumpAndSettle();
@@ -73,7 +108,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const BlitzApp());
+    await openPairedDemo(tester);
     await tester.tap(find.text('Verlauf').last);
     await tester.pumpAndSettle();
     expect(find.byType(HistoryScreen), findsOneWidget);
@@ -84,7 +119,7 @@ void main() {
   });
 
   testWidgets('onboarding has 11 steps and nearby device option', (tester) async {
-    await tester.pumpWidget(const BlitzApp());
+    await openPairedDemo(tester);
     await tester.tap(find.text('Wallboxen').last);
     await tester.pumpAndSettle();
     expect(find.byType(ChargersScreen), findsOneWidget);
@@ -100,7 +135,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const BlitzApp());
+    await openPairedDemo(tester);
     await tester.tap(find.text('Einstellungen').last);
     await tester.pumpAndSettle();
     expect(find.text('Installer-Einstellungen'), findsOneWidget);
