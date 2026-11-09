@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/demo_store.dart';
 import '../ui/brand.dart';
@@ -12,24 +11,16 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController curve;
+ {
   @override
   void initState() {
     super.initState();
-    curve = AnimationController(vsync: this, duration: const Duration(seconds: 3));
     widget.store.addListener(onChanged);
   }
-  void onChanged() {
-    if (!mounted) return;
-    if (widget.store.charging && !curve.isAnimating) curve.repeat();
-    if (!widget.store.charging && curve.isAnimating) curve.stop();
-    setState(() {});
-  }
+  void onChanged() { if (mounted) setState(() {}); }
   @override
   void dispose() {
     widget.store.removeListener(onChanged);
-    curve.dispose();
     super.dispose();
   }
 
@@ -80,7 +71,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             const SizedBox(height: 20),
             Row(children: [
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(store.charging ? '3,3' : '0,0', style: TextStyle(
+                Text(store.displayedPowerKw.toStringAsFixed(1).replaceAll('.', ','), style: TextStyle(
                   fontSize: 56, fontWeight: FontWeight.w800, height: 1,
                   letterSpacing: -2.3, color: BlitzStyle.foreground(context))),
                 const SizedBox(height: 3),
@@ -89,14 +80,13 @@ class _DashboardScreenState extends State<DashboardScreen>
               Text('kW', style: TextStyle(color: BlitzStyle.muted(context), fontSize: 14)),
               const SizedBox(width: 13),
               SizedBox(width: 94, height: 63,
-                child: AnimatedBuilder(
-                  animation: curve,
-                  builder: (_, __) => CustomPaint(
-                    painter: _CurvePainter(
-                      active: store.charging, phase: curve.value,
-                      line: BlitzStyle.mint.withAlpha(store.charging ? 220 : 65)),
-                  ),
-                ),
+                child: CustomPaint(painter: _CurvePainter(
+                  points: store.chargingCurve,
+                  elapsedSeconds: store.chargingElapsedSeconds,
+                  maxKw: current.maxKw,
+                  active: store.charging,
+                  line: BlitzStyle.mint.withAlpha(store.charging ? 220 : 65),
+                )),
               ),
             ]),
             const SizedBox(height: 20),
@@ -247,31 +237,47 @@ class _DashboardScreenState extends State<DashboardScreen>
 }
 
 class _CurvePainter extends CustomPainter {
-  const _CurvePainter({required this.phase, required this.active, required this.line});
-  final double phase;
+  const _CurvePainter({required this.points, required this.elapsedSeconds,
+    required this.maxKw, required this.active, required this.line});
+  final List<ChargingPoint> points;
+  final int elapsedSeconds;
+  final double maxKw;
   final bool active;
   final Color line;
 
   @override
   void paint(Canvas canvas, Size size) {
     final path = Path();
-    for (var i = 0; i <= 65; i++) {
-      final x = i / 65 * size.width;
-      final y = active
-        ? size.height * .49 - math.sin(i * .20 + phase * 2 * math.pi) * 15
-          - math.sin(i * .62 + phase * math.pi) * 3
-        : size.height * .65;
-      if (i == 0) {
-        path.moveTo(x, y);
-      } else {
-        path.lineTo(x, y);
+    final width = size.width;
+    final height = size.height;
+    final visibleSeconds = (elapsedSeconds + 4).clamp(8, 3600).toDouble();
+    final maxPower = maxKw <= 0 ? 11.0 : maxKw;
+    double x(int seconds) => seconds.clamp(0, visibleSeconds).toDouble()
+        / visibleSeconds * width;
+    double y(double kw) => height - 6 -
+        kw.clamp(0.0, maxPower) / maxPower * (height - 12);
+    if (!active || points.isEmpty) {
+      path.moveTo(0, height - 6);
+      path.lineTo(width, height - 6);
+    } else {
+      path.moveTo(x(points.first.seconds), y(points.first.kw));
+      for (final point in points.skip(1)) {
+        path.lineTo(x(point.seconds), y(point.kw));
       }
+      // A constant current creates a plateau, never an artificial sine wave.
+      final last = points.last;
+      path.lineTo(x(elapsedSeconds > last.seconds ? elapsedSeconds : last.seconds),
+          y(last.kw));
+      path.lineTo(width, y(last.kw));
     }
     canvas.drawPath(path, Paint()..color = line
-      ..style = PaintingStyle.stroke..strokeWidth = 1.8);
+      ..style = PaintingStyle.stroke..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round);
   }
 
   @override
   bool shouldRepaint(covariant _CurvePainter old) =>
-    phase != old.phase || active != old.active || line != old.line;
+    old.elapsedSeconds != elapsedSeconds || old.active != active ||
+    old.maxKw != maxKw || old.line != line ||
+    old.points.length != points.length;
 }
