@@ -30,7 +30,7 @@ void main() {
     expect(seen.last.headers.containsKey('X-API-Key'), false);
     api.disconnect();
     expect(api.connected, false);
-    expect(() => api.get('/chargers'), throwsStateError);
+    await expectLater(api.get('/chargers'), throwsStateError);
     api.dispose();
   });
 
