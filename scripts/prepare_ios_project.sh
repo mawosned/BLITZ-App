@@ -30,6 +30,8 @@ info = plistlib.loads(path.read_bytes())
 info['CFBundleDisplayName'] = 'BLITZ'
 info['CFBundleName'] = 'BLITZ'
 info['NSCameraUsageDescription'] = 'BLITZ benötigt die Kamera, um den QR-Code deiner Wallbox einzulesen. In der Demo werden keine Codes übernommen.'
+# Required by Apple for the photo-picker API referenced by the QR scanner dependency.
+info['NSPhotoLibraryUsageDescription'] = 'BLITZ kann einen QR-Code aus einem gespeicherten Bild lesen, wenn du ein Bild auswählst. Im Demo-Modus werden keine Fotos ausgelesen oder übertragen.'
 path.write_bytes(plistlib.dumps(info))
 PY
 
