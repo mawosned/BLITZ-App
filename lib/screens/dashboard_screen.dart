@@ -34,7 +34,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       (elapsed.inMinutes % 60).toString().padLeft(2, '0'),
       (elapsed.inSeconds % 60).toString().padLeft(2, '0'),
     ].join(':');
-    final energyText = store.charging
+    final energyText = store.liveMode ? '—' : store.charging
         ? store.chargingEnergyKwh.toStringAsFixed(2).replaceAll('.', ',')
         : '2,3';
     return ListView(
@@ -47,7 +47,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 padding: EdgeInsets.zero, tooltip: 'Aktive Wallbox auswählen',
                 onSelected: store.selectCharger,
                 itemBuilder: (_) => [
-                  for (final c in store.chargers)
+                  for (final c in store.visibleChargers)
                     PopupMenuItem(value: c.id, child: Text(c.name)),
                 ],
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -66,12 +66,16 @@ class _DashboardScreenState extends State<DashboardScreen>
                   ]),
                 ]),
               )),
-              _statusPill(context, store.charging ? '● LÄDT' : '● ABGESCHLOSSEN'),
+              _statusPill(context, store.liveMode
+                ? (store.liveTransactionOpen ? '● TRANSAKTION OFFEN' : '● KEINE TRANSAKTION')
+                : (store.charging ? '● LÄDT' : '● ABGESCHLOSSEN')),
             ]),
             const SizedBox(height: 20),
             Row(children: [
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(store.displayedPowerKw.toStringAsFixed(1).replaceAll('.', ','), style: TextStyle(
+                Text(store.liveMode
+                  ? (store.livePowerKw?.toStringAsFixed(1).replaceAll('.', ',') ?? '—')
+                  : store.displayedPowerKw.toStringAsFixed(1).replaceAll('.', ','), style: TextStyle(
                   fontSize: 56, fontWeight: FontWeight.w800, height: 1,
                   letterSpacing: -2.3, color: BlitzStyle.foreground(context))),
                 const SizedBox(height: 3),
@@ -80,7 +84,11 @@ class _DashboardScreenState extends State<DashboardScreen>
               Text('kW', style: TextStyle(color: BlitzStyle.muted(context), fontSize: 14)),
               const SizedBox(width: 13),
               SizedBox(width: 94, height: 63,
-                child: CustomPaint(painter: _CurvePainter(
+                child: store.liveMode
+                  ? Center(child: Text('Messkurve\nfolgt',
+                      textAlign: TextAlign.center, style: TextStyle(
+                        color: BlitzStyle.muted(context), fontSize: 9)))
+                  : CustomPaint(painter: _CurvePainter(
                   points: List<ChargingPoint>.of(store.chargingCurve),
                   elapsedSeconds: store.chargingElapsedSeconds,
                   maxKw: current.maxKw,
@@ -102,10 +110,11 @@ class _DashboardScreenState extends State<DashboardScreen>
                   child: StatLabel('Geladen', energyText, unit: ' kWh'))),
                 Container(width: 1, height: 53, color: BlitzStyle.line(context)),
                 Expanded(child: Padding(padding: const EdgeInsets.all(12),
-                  child: StatLabel('Dauer', elapsedText))),
+                  child: StatLabel('Dauer', store.liveMode ? '—' : elapsedText))),
                 Container(width: 1, height: 53, color: BlitzStyle.line(context)),
                 Expanded(child: Padding(padding: const EdgeInsets.all(12),
-                  child: StatLabel('Ladestrom', store.currentAmps.toString() + ' A'))),
+                  child: StatLabel('Ladestrom',
+                    store.liveMode ? '—' : store.currentAmps.toString() + ' A'))),
               ]),
             ),
             const SizedBox(height: 11),
@@ -117,11 +126,17 @@ class _DashboardScreenState extends State<DashboardScreen>
                 current.online ? 'Verbunden' : 'Getrennt', current.online)),
               const SizedBox(width: 5),
               Expanded(child: _connectionBox(context, 'LADEN',
-                store.charging ? 'Lädt' : 'Beendet', store.charging)),
+                store.liveMode ? (store.liveTransactionOpen ? 'Offen' : 'Kein Vorgang')
+                  : (store.charging ? 'Lädt' : 'Beendet'),
+                store.liveMode ? store.liveTransactionOpen : store.charging)),
             ]),
             const SizedBox(height: 9),
             Row(children: [
-              Expanded(child: Text('Letzter Messwert vor 9 Sekunden',
+              Expanded(child: Text(store.liveMode
+                ? (store.liveFetchedAt == null ? 'Keine Serverdaten'
+                    : 'Serverdaten: ' + store.liveFetchedAt!.hour.toString().padLeft(2, '0')
+                      + ':' + store.liveFetchedAt!.minute.toString().padLeft(2, '0'))
+                : 'Letzter Messwert vor 9 Sekunden',
                 style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context)))),
               Text(current.serial,
                 style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
@@ -131,7 +146,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               child: BButton(
                 label: store.charging ? 'Laden stoppen' : 'Laden starten',
                 icon: store.charging ? Icons.stop : Icons.play_arrow,
-                onPressed: current.online ? store.toggleCharging : null,
+                onPressed: !store.liveMode && current.online ? store.toggleCharging : null,
               )),
             const SizedBox(height: 11),
             Row(children: [
@@ -173,7 +188,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             child: Slider(
               min: 6, max: current.maxAmps.toDouble(),
               value: store.currentAmps.clamp(6, current.maxAmps).toDouble(),
-              onChanged: store.setCurrent,
+              onChanged: store.liveMode ? null : store.setCurrent,
             )),
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             Text('6 A', style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
@@ -201,7 +216,11 @@ class _DashboardScreenState extends State<DashboardScreen>
             style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context))),
         ])),
         const SizedBox(height: 13),
-        const BNotice('Simulierte Wallbox-Daten – keine Verbindung zu echter Hardware.'),
+        BNotice(store.liveMode
+          ? (store.liveError == null
+              ? 'LIVE / LESEMODUS: Daten vom Walectra-Staging. Start/Stop und Stromregelung sind absichtlich deaktiviert. Eine offene OCPP-Transaktion beweist keine tatsächliche Ladeleistung.'
+              : 'Verbindung gestört: ${store.liveError}. Angezeigte Serverdaten können veraltet sein.')
+          : 'Simulierte Wallbox-Daten – keine Verbindung zu echter Hardware.'),
       ],
     );
   }
