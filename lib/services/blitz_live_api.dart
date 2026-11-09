@@ -7,12 +7,8 @@ class BlitzLiveApi {
   static const baseUrl = 'https://walectra-ocpp-staging.onrender.com';
   final http.Client _client;
   String? _token;
-  String? _controlToken;
-  DateTime? _controlExpiry;
 
   bool get connected => _token != null;
-  bool get controlsUnlocked => _controlToken != null &&
-      _controlExpiry != null && DateTime.now().isBefore(_controlExpiry!);
 
   Future<void> login(String password) async {
     final response = await _client.post(Uri.parse('$baseUrl/app/v1/login'),
@@ -28,43 +24,18 @@ class BlitzLiveApi {
     _token = data['access_token'] as String;
   }
 
-  /// A separate password creates a ten-minute hardware-control capability.
-  /// The ordinary read-only session can never command a charger.
-  Future<void> unlockControls(String password) async {
-    final readToken = _token;
-    if (readToken == null) throw StateError('Bitte zuerst am Testserver anmelden.');
-    final response = await _client.post(Uri.parse('$baseUrl/app/v1/controls/unlock'),
-      headers: {'Content-Type':'application/json',
-        'Authorization':'Bearer $readToken'},
-      body: jsonEncode({'password':password}))
-      .timeout(const Duration(seconds: 25));
-    if (response.statusCode != 200) throw StateError(_error(response));
-    final data = jsonDecode(response.body) as Map<String,dynamic>;
-    if (data['control_token'] is! String || data['expires_in'] is! num) {
-      throw StateError('Ungültige Serverantwort für die Steuerungsfreigabe.');
-    }
-    _controlToken = data['control_token'] as String;
-    _controlExpiry = DateTime.now().add(
-      Duration(seconds: (data['expires_in'] as num).toInt()));
-  }
-
-  void lockControls() {
-    _controlToken = null;
-    _controlExpiry = null;
-  }
-
   Future<Map<String,dynamic>> command(String chargePointId, bool stop) async {
-    if (!controlsUnlocked) {
-      lockControls();
-      throw StateError('Steuerungsfreigabe abgelaufen. Erneut entsperren.');
+    final token = _token;
+    if (token == null) {
+      throw StateError('Bitte einmal am Testserver anmelden.');
     }
     final action = stop ? 'remote-stop' : 'remote-start';
     final uri = Uri.parse('$baseUrl/app/v1/chargers/${Uri.encodeComponent(chargePointId)}/$action');
     final response = await _client.post(uri,
-      headers: {'Authorization':'Bearer $_controlToken'})
+      headers: {'Authorization':'Bearer $token'})
       .timeout(const Duration(seconds: 38));
     if (response.statusCode != 200) {
-      if (response.statusCode == 401 || response.statusCode == 403) lockControls();
+      if (response.statusCode == 401) _token = null;
       throw StateError(_error(response));
     }
     final data = jsonDecode(response.body) as Map<String,dynamic>;
@@ -95,6 +66,6 @@ class BlitzLiveApi {
     return 'Serverfehler (HTTP ${response.statusCode}).';
   }
 
-  void disconnect() { _token = null; lockControls(); }
+  void disconnect() { _token = null; }
   void dispose() { _client.close(); }
 }

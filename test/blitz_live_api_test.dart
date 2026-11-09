@@ -44,19 +44,14 @@ void main() {
     api.dispose();
   });
 
-  test('hardware commands require separate unlock and never expose admin key', () async {
+  test('hardware commands reuse login without additional password', () async {
     final requests = <http.Request>[];
     final client = MockClient((request) async {
       requests.add(request);
       if (request.url.path.endsWith('/login')) {
         return http.Response(jsonEncode({
-          'access_token':'read-only',
+          'access_token':'operator-test',
           'mode':'read-only',
-        }), 200);
-      }
-      if (request.url.path.endsWith('/controls/unlock')) {
-        return http.Response(jsonEncode({
-          'control_token':'limited-control', 'expires_in':600,
         }), 200);
       }
       return http.Response(jsonEncode({
@@ -65,17 +60,16 @@ void main() {
       }), 200);
     });
     final api = BlitzLiveApi(client: client);
-    await api.login('reader-pass');
     await expectLater(api.command('WAL-TEST-001', false), throwsStateError);
-    expect(requests.length, 1); // no OCPP command sent
-    await api.unlockControls('separate-control-pass');
-    expect(api.controlsUnlocked, true);
+    expect(requests, isEmpty);
+    await api.login('operator-password');
     final response = await api.command('WAL-TEST-001', false);
     expect(response['confirmed'], false);
-    expect(requests.last.headers['Authorization'], 'Bearer limited-control');
+    expect(requests.length, 2);
+    expect(requests.last.headers['Authorization'], 'Bearer operator-test');
     expect(requests.last.headers.containsKey('X-API-Key'), false);
-    api.lockControls();
-    expect(api.controlsUnlocked, false);
+    expect(requests.any((req) => req.url.path.contains('/unlock')), false);
+    api.disconnect();
     await expectLater(api.command('WAL-TEST-001', true), throwsStateError);
     api.dispose();
   });

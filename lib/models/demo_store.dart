@@ -129,7 +129,6 @@ class BlitzDemoStore extends ChangeNotifier {
   bool liveTransactionOpen = false;
   bool liveCommandBusy = false;
   String? liveCommandMessage;
-  bool get liveControlsUnlocked => liveApi.controlsUnlocked;
   String? liveError;
   double? livePowerKw;
   DateTime? liveFetchedAt;
@@ -143,26 +142,10 @@ class BlitzDemoStore extends ChangeNotifier {
   List<BlitzSession> get visibleSessions =>
       liveMode ? liveSessions : sessions;
 
-  Future<void> unlockLiveControls(String password) async {
-    if (!liveMode) throw StateError('Bitte zuerst mit dem Testserver verbinden.');
-    await liveApi.unlockControls(password);
-    liveCommandMessage = 'Steuerung für 10 Minuten freigegeben – nur Test-Lumina.';
-    notifyListeners();
-  }
-
-  void lockLiveControls() {
-    liveApi.lockControls();
-    liveCommandMessage = 'Fernsteuerung gesperrt.';
-    notifyListeners();
-  }
-
   Future<void> commandLive({required bool stop}) async {
     if (!liveMode || liveCommandBusy) return;
     if (liveError != null || !active.online) {
       throw StateError('Wallbox offline oder Serververbindung gestört.');
-    }
-    if (!liveControlsUnlocked) {
-      throw StateError('Fernsteuerung zuerst separat freigeben.');
     }
     final cpId = activeChargerId;
     final before = liveTransactionOpen;
