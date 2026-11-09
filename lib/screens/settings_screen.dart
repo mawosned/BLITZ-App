@@ -260,6 +260,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         SizedBox(width: double.infinity, child: BButton(
           label: 'Demo-Daten zurücksetzen', icon: Icons.refresh,
           filled: false, compact: true, onPressed: resetDemo)),
+        const SizedBox(height: 8),
+        if (!widget.store.liveMode)
+          SizedBox(width: double.infinity, child: BButton(
+            label: 'Ersteinrichtung erneut ansehen',
+            icon: Icons.bluetooth_searching,
+            filled: false, compact: true,
+            onPressed: widget.store.replayFirstRun)),
       ])),
       const SizedBox(height: 11),
       BCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
