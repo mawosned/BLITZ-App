@@ -139,8 +139,7 @@ class _BlitzShellState extends State<BlitzShell> {
               AnimatedBuilder(
                 animation: widget.store,
                 builder: (_, __) => widget.store.liveMode
-                  ? Text(widget.store.liveControlsUnlocked
-                      ? '● LIVE / STEUERUNG' : '● LIVE / LESEN', style: const TextStyle(
+                  ? Text('● LIVE / TEST', style: const TextStyle(
                       fontSize: 9, color: BlitzStyle.mint,
                       fontWeight: FontWeight.w800))
                   : const DemoPill(),
