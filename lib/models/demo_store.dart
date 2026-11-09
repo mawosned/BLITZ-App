@@ -127,6 +127,9 @@ class BlitzDemoStore extends ChangeNotifier {
   bool liveMode = false;
   bool liveLoading = false;
   bool liveTransactionOpen = false;
+  bool liveCommandBusy = false;
+  String? liveCommandMessage;
+  bool get liveControlsUnlocked => liveApi.controlsUnlocked;
   String? liveError;
   double? livePowerKw;
   DateTime? liveFetchedAt;
@@ -139,6 +142,74 @@ class BlitzDemoStore extends ChangeNotifier {
       liveMode ? liveChargers : chargers;
   List<BlitzSession> get visibleSessions =>
       liveMode ? liveSessions : sessions;
+
+  Future<void> unlockLiveControls(String password) async {
+    if (!liveMode) throw StateError('Bitte zuerst mit dem Testserver verbinden.');
+    await liveApi.unlockControls(password);
+    liveCommandMessage = 'Steuerung für 10 Minuten freigegeben – nur Test-Lumina.';
+    notifyListeners();
+  }
+
+  void lockLiveControls() {
+    liveApi.lockControls();
+    liveCommandMessage = 'Fernsteuerung gesperrt.';
+    notifyListeners();
+  }
+
+  Future<void> commandLive({required bool stop}) async {
+    if (!liveMode || liveCommandBusy) return;
+    if (liveError != null || !active.online) {
+      throw StateError('Wallbox offline oder Serververbindung gestört.');
+    }
+    if (!liveControlsUnlocked) {
+      throw StateError('Fernsteuerung zuerst separat freigeben.');
+    }
+    final cpId = activeChargerId;
+    final before = liveTransactionOpen;
+    if (stop != before) {
+      throw StateError(stop ? 'Keine laufende Transaktion vorhanden.'
+        : 'Es läuft bereits eine Transaktion.');
+    }
+    liveCommandBusy = true;
+    liveCommandMessage = stop
+      ? 'Stop-Befehl wird an die Lumina gesendet…'
+      : 'Start-Befehl wird an die Lumina gesendet…';
+    notifyListeners();
+    try {
+      final reply = await liveApi.command(cpId, stop);
+      final status = reply['status']?.toString() ?? 'Unbekannt';
+      if (status != 'Accepted') {
+        liveCommandMessage = 'Wallbox hat den OCPP-Befehl abgelehnt: $status.';
+        return;
+      }
+      liveCommandMessage = 'OCPP hat $status gemeldet. Warte auf '
+          + (stop ? 'StopTransaction…' : 'StartTransaction…');
+      notifyListeners();
+      var confirmed = false;
+      // The real charge-point event, not the API command ACK, is authoritative.
+      for (var attempt = 0; attempt < 12; attempt++) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        if (!liveMode || activeChargerId != cpId) break;
+        await refreshLive();
+        if (liveError == null && liveTransactionOpen == !stop) {
+          confirmed = true;
+          break;
+        }
+      }
+      liveCommandMessage = confirmed
+        ? (stop
+            ? 'StopTransaction bestätigt: Ladevorgang beendet.'
+            : 'StartTransaction bestätigt: Transaktion eröffnet. Tatsächlichen Stromfluss am Fahrzeug prüfen.')
+        : 'OCPP hat den Befehl angenommen, aber der Transaktionswechsel '
+          'wurde nicht bestätigt. Bitte an Wallbox und Fahrzeug prüfen.';
+    } catch (e) {
+      liveCommandMessage = e.toString().replaceFirst('Bad state: ', '');
+      rethrow;
+    } finally {
+      liveCommandBusy = false;
+      notifyListeners();
+    }
+  }
 
   Future<void> connectLive(String password) async {
     if (charging) _stopDemoCharging(save: true);
@@ -257,6 +328,8 @@ class BlitzDemoStore extends ChangeNotifier {
     _liveRefresh = null;
     liveApi.disconnect();
     liveMode = false;
+    liveCommandMessage = null;
+    liveCommandBusy = false;
     liveError = null;
     livePowerKw = null;
     liveTransactionOpen = false;
