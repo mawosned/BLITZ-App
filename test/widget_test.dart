@@ -55,6 +55,33 @@ void main() {
     store.dispose();
   });
 
+  testWidgets('first launch finds a dummy charger through animated BLE setup',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(470, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const BlitzApp());
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.text('Willkommen bei BLITZ'), findsOneWidget);
+    expect(find.text('Über Bluetooth suchen'), findsOneWidget);
+    expect(find.text('QR-Code scannen'), findsOneWidget);
+    await tester.tap(find.text('Über Bluetooth suchen'));
+    await tester.pump();
+    expect(find.text('Wallbox wird gesucht'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    expect(find.text('BLITZ gefunden!'), findsOneWidget);
+    await tester.tap(find.text('BLITZ verbinden'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump();
+    expect(find.text('BLITZ Zuhause'), findsWidgets);
+    expect(find.text('Start'), findsWidgets);
+  });
+
   testWidgets('BLITZ has the five Base44 navigation areas', (tester) async {
     await tester.pumpWidget(const BlitzApp());
     expect(find.byType(BlitzLogo), findsOneWidget);
