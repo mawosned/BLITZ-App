@@ -63,13 +63,13 @@ class ChargingPoint {
 
 class BlitzDemoStore extends ChangeNotifier {
   static const firstRunKey = 'blitz_demo_setup_finished_v1';
-  final SharedPreferencesAsync _preferences = SharedPreferencesAsync();
   bool firstRunLoaded = false;
   bool firstRunComplete = false;
 
   Future<void> loadFirstRun() async {
     try {
-      firstRunComplete = await _preferences.getBool(firstRunKey) ?? false;
+      final preferences = await SharedPreferences.getInstance();
+      firstRunComplete = preferences.getBool(firstRunKey) ?? false;
     } catch (_) {
       // Do not bypass setup silently if local preferences are unavailable.
       firstRunComplete = false;
@@ -90,7 +90,8 @@ class BlitzDemoStore extends ChangeNotifier {
     firstRunComplete = true;
     notifyListeners();
     try {
-      await _preferences.setBool(firstRunKey, true);
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setBool(firstRunKey, true);
     } catch (_) {
       // The user can still explore the current session.
     }
@@ -101,7 +102,8 @@ class BlitzDemoStore extends ChangeNotifier {
     firstRunComplete = false;
     notifyListeners();
     try {
-      await _preferences.remove(firstRunKey);
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.remove(firstRunKey);
     } catch (_) {}
   }
 
