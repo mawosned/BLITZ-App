@@ -26,7 +26,8 @@ class ChargingPdfReport {
     final start = source.isEmpty ? null : source.first.date;
     final end = source.isEmpty ? null : source.last.date;
     // Use exactly the brand asset already used in the Flutter UI.
-    final svg = await rootBundle.loadString('assets/branding/blitz_logo.svg');
+    final svg = (await rootBundle.loadString('assets/branding/blitz_logo.svg'))
+        .replaceAll('fill="#fff"', 'fill="#132A2B"');
     const mint = PdfColor.fromInt(0xFF079D85);
     const navy = PdfColor.fromInt(0xFF132A2B);
     const slate = PdfColor.fromInt(0xFF61757A);
