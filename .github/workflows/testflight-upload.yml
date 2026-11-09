@@ -61,6 +61,17 @@ jobs:
           done
       - name: Generate the iOS Runner
         run: bash scripts/prepare_ios_project.sh
+      - name: Verify required iOS privacy descriptions
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+          plist = plistlib.loads(Path('ios/Runner/Info.plist').read_bytes())
+          for name in ('NSCameraUsageDescription', 'NSPhotoLibraryUsageDescription'):
+              if not plist.get(name):
+                  raise SystemExit(f'Missing Apple privacy description: {name}')
+          print('Required camera and photo library privacy descriptions are present.')
+          PY
       - name: Install signing certificate and provisioning profile
         shell: bash
         run: |
