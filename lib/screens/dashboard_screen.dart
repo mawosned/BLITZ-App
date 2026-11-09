@@ -217,10 +217,12 @@ class _DashboardScreenState extends State<DashboardScreen>
           // tick must be at 40% of a 6..16 A track, NOT at the center (11 A).
           LayoutBuilder(builder: (context, constraints) {
             final span = current.maxAmps - 6;
-            final usable = (constraints.maxWidth - 48).clamp(0.0, double.infinity);
+            final usable = (constraints.maxWidth - 48)
+                .clamp(0.0, double.infinity).toDouble();
             final tenPosition = 24 + usable * (4 / span);
             final labelLeft = (tenPosition - 13).clamp(
-              0.0, (constraints.maxWidth - 30).clamp(0.0, double.infinity));
+              0.0, (constraints.maxWidth - 30)
+                  .clamp(0.0, double.infinity)).toDouble();
             return SizedBox(height: 17, child: Stack(children: [
               Positioned(left: 0, child: Text('6 A',
                 style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context)))),
