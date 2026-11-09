@@ -69,6 +69,19 @@ jobs:
             -k "$IOS_KEYCHAIN_PASSWORD" testflight.keychain-db
           security list-keychains -d user -s testflight.keychain-db
           security default-keychain -s testflight.keychain-db
+          # Windows-exported P12 files may omit Apple's WWDR intermediate.
+          # Import the official G3 intermediate so macOS can validate the identity.
+          curl --fail --location --silent --show-error \
+            https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer \
+            --output "$RUNNER_TEMP/ios-signing/AppleWWDRCAG3.cer"
+          security import "$RUNNER_TEMP/ios-signing/AppleWWDRCAG3.cer" \
+            -k testflight.keychain-db
+          # Check the actual usable identity rather than only a successful P12 import.
+          security find-identity -v -p codesigning
+          if ! security find-identity -v -p codesigning | grep -q 'Apple Distribution:'; then
+            echo "::error title=Signing identity unavailable::Apple Distribution certificate was imported but macOS does not recognize it as a valid signing identity; inspect the WWDR chain or P12 export."
+            exit 1
+          fi
           # A successful P12 import alone does not prove macOS trusts its signing identity.
           # Fail explicitly before Flutter's generic "no development certificate" error.
           echo "Available valid code-signing identities:"
