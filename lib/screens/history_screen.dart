@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../services/session_exports.dart';
+import '../services/charging_pdf_report.dart';
 import '../models/demo_store.dart';
 import '../ui/brand.dart';
 
@@ -98,6 +99,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('XLSX-Export fehlgeschlagen. Bitte erneut versuchen.')));
+      }
+    }
+  }
+
+  Future<void> exportPdf() async {
+    try {
+      await ChargingPdfReport.export(results, widget.store);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('PDF-Export fehlgeschlagen. Bitte erneut versuchen.')));
       }
     }
   }
@@ -279,15 +291,18 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ]),
       ])),
       const SizedBox(height: 20),
+      Text('Alle Ladevorgänge (' + displayedCount.toString() + ')',
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 8),
       Row(children: [
-        Expanded(child: Text('Alle Ladevorgänge (' + displayedCount.toString() + ')',
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800))),
-        TextButton.icon(onPressed: exportCsv,
-          icon: const Icon(Icons.download_outlined, size: 14),
-          label: const Text('CSV', style: TextStyle(fontSize: 10))),
-        const SizedBox(width: 5),
-        BButton(label: 'XLSX', icon: Icons.table_chart,
-          onPressed: exportXlsx, compact: true),
+        Expanded(child: BButton(label: 'CSV', icon: Icons.download_outlined,
+          onPressed: exportCsv, compact: true, filled: false)),
+        const SizedBox(width: 6),
+        Expanded(child: BButton(label: 'XLSX', icon: Icons.table_chart,
+          onPressed: exportXlsx, compact: true, filled: false)),
+        const SizedBox(width: 6),
+        Expanded(child: BButton(label: 'PDF-Bericht', icon: Icons.picture_as_pdf_outlined,
+          onPressed: exportPdf, compact: true)),
       ]),
       const SizedBox(height: 8),
       BCard(padding: EdgeInsets.zero,
