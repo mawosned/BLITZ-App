@@ -48,8 +48,10 @@ class _DashboardScreenState extends State<DashboardScreen>
     try {
       await widget.store.unlockLiveControls(password);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(e.toString().replaceFirst('Bad state: ', ''))));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e.toString().replaceFirst('Bad state: ', ''))));
+      }
     }
   }
 
@@ -76,8 +78,10 @@ class _DashboardScreenState extends State<DashboardScreen>
     try {
       await store.commandLive(stop: stop);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(e.toString().replaceFirst('Bad state: ', ''))));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e.toString().replaceFirst('Bad state: ', ''))));
+      }
     }
   }
 
