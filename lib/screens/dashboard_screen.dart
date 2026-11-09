@@ -81,7 +81,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               const SizedBox(width: 13),
               SizedBox(width: 94, height: 63,
                 child: CustomPaint(painter: _CurvePainter(
-                  points: store.chargingCurve,
+                  points: List<ChargingPoint>.of(store.chargingCurve),
                   elapsedSeconds: store.chargingElapsedSeconds,
                   maxKw: current.maxKw,
                   active: store.charging,
