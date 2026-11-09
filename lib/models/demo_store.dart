@@ -132,10 +132,6 @@ class BlitzDemoStore extends ChangeNotifier {
       .clamp(0.0, active.maxKw);
   double get displayedPowerKw => charging ? targetPowerKw : 0.0;
   void _recordPower(double kw) {
-    if (chargingCurve.isNotEmpty &&
-        chargingCurve.last.seconds == chargingElapsedSeconds) {
-      chargingCurve.removeLast();
-    }
     chargingCurve.add(ChargingPoint(chargingElapsedSeconds, kw));
   }
 
