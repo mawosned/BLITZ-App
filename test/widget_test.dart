@@ -62,7 +62,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await openPairedDemo(tester);
+    await tester.pumpWidget(const BlitzApp());
     await tester.pump(const Duration(seconds: 2));
     await tester.pump();
     expect(find.text('Willkommen bei BLITZ'), findsOneWidget);
