@@ -129,7 +129,7 @@ class BlitzDemoStore extends ChangeNotifier {
   static const double demoVolts = 230;
   final List<ChargingPoint> chargingCurve = [];
   double get targetPowerKw => (demoPhases * demoVolts * currentAmps / 1000)
-      .clamp(0.0, active.maxKw);
+      .clamp(0.0, active.maxKw).toDouble();
   double get displayedPowerKw => charging ? targetPowerKw : 0.0;
   void _recordPower(double kw) {
     chargingCurve.add(ChargingPoint(chargingElapsedSeconds, kw));
