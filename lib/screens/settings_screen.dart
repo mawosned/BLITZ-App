@@ -158,7 +158,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             fontSize: 13, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
           Text(widget.store.liveMode
-            ? 'LIVE / LESEN · Keine Fernsteuerung freigegeben'
+            ? (widget.store.liveControlsUnlocked
+                ? 'LIVE / TEST · Fernsteuerung für 10 Minuten freigegeben'
+                : 'LIVE / LESEN · Start/Stop mit zusätzlicher Freigabe')
             : 'Demo aktiv · Echte Wallbox-Daten nach Anmeldung',
             style: TextStyle(fontSize: 10,
               color: BlitzStyle.muted(context))),
