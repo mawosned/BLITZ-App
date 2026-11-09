@@ -24,6 +24,63 @@ class _DashboardScreenState extends State<DashboardScreen>
     super.dispose();
   }
 
+  Future<void> unlockControl() async {
+    final controller = TextEditingController();
+    final password = await showDialog<String>(context: context, builder: (ctx) =>
+      AlertDialog(title: const Text('Test-Lumina freigeben'),
+        content: Column(mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Echte Hardwaresteuerung. Die zusätzliche Freigabe '
+              'gilt 10 Minuten und berechtigt ausschließlich Start und Stop. '
+              'Keine Stromregelung.'),
+            const SizedBox(height: 10),
+            TextField(controller: controller, obscureText: true,
+              decoration: const InputDecoration(labelText: 'Steuerungs-Testpasswort'),
+              onSubmitted: (value) => Navigator.pop(ctx, value)),
+          ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text),
+            child: const Text('Freigeben')),
+        ]));
+    controller.dispose();
+    if (!mounted || password == null || password.isEmpty) return;
+    try {
+      await widget.store.unlockLiveControls(password);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Bad state: ', ''))));
+    }
+  }
+
+  Future<void> confirmLiveCommand() async {
+    final store = widget.store;
+    final stop = store.liveTransactionOpen;
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) =>
+      AlertDialog(
+        title: Text(stop ? 'Ladevorgang wirklich stoppen?' : 'Ladevorgang wirklich starten?'),
+        content: Text('Wallbox: ${store.active.name}\n'
+          + (stop
+            ? 'Der Stop-Befehl wird an die echte Lumina gesendet. '
+              'Die App prüft anschließend auf StopTransaction.'
+            : 'Dies ist ein echter Ladebefehl. Fahrzeug und Ladekabel '
+              'müssen sicher angeschlossen sein. Die App prüft '
+              'anschließend auf StartTransaction.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true),
+            child: Text(stop ? 'Echt stoppen' : 'Echt starten')),
+        ]));
+    if (confirmed != true || !mounted) return;
+    try {
+      await store.commandLive(stop: stop);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Bad state: ', ''))));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
@@ -145,10 +202,20 @@ class _DashboardScreenState extends State<DashboardScreen>
             SizedBox(width: double.infinity,
               child: BButton(
                 label: store.liveMode
-                  ? 'Steuerung noch nicht freigegeben'
+                  ? (store.liveCommandBusy ? 'Warte auf OCPP-Rückmeldung…'
+                      : !store.liveControlsUnlocked ? 'Fernsteuerung freigeben'
+                      : store.liveTransactionOpen ? 'Laden stoppen (LIVE)' : 'Laden starten (LIVE)')
                   : (store.charging ? 'Laden stoppen' : 'Laden starten'),
-                icon: store.charging ? Icons.stop : Icons.play_arrow,
-                onPressed: !store.liveMode && current.online ? store.toggleCharging : null,
+                icon: store.liveMode && !store.liveControlsUnlocked
+                    ? Icons.lock_open_outlined
+                    : (store.liveMode ? store.liveTransactionOpen : store.charging)
+                      ? Icons.stop : Icons.play_arrow,
+                onPressed: !current.online || store.liveCommandBusy ||
+                    (store.liveMode && store.liveError != null)
+                  ? null
+                  : store.liveMode
+                    ? (store.liveControlsUnlocked ? confirmLiveCommand : unlockControl)
+                    : store.toggleCharging,
               )),
             const SizedBox(height: 11),
             Row(children: [
@@ -222,9 +289,13 @@ class _DashboardScreenState extends State<DashboardScreen>
             style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context))),
         ])),
         const SizedBox(height: 13),
+        if (store.liveMode && store.liveCommandMessage != null) ...[
+          BNotice(store.liveCommandMessage!),
+          const SizedBox(height: 9),
+        ],
         BNotice(store.liveMode
           ? (store.liveError == null
-              ? 'LIVE / LESEMODUS: Daten vom Walectra-Staging. Start/Stop und Stromregelung sind absichtlich deaktiviert. Eine offene OCPP-Transaktion beweist keine tatsächliche Ladeleistung.'
+              ? 'LIVE: Echte Lumina. Start/Stop nur nach separater Freigabe und Sicherheitsbestätigung. Stromregelung bleibt gesperrt. Eine offene OCPP-Transaktion ist kein Nachweis von Stromfluss.'
               : 'Verbindung gestört: ${store.liveError}. Angezeigte Serverdaten können veraltet sein.')
           : 'Simulierte Wallbox-Daten – keine Verbindung zu echter Hardware.'),
       ],
