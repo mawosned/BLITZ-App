@@ -33,10 +33,6 @@ class ChargingPdfReport {
     const slate = PdfColor.fromInt(0xFF61757A);
     const pale = PdfColor.fromInt(0xFFE9F7F2);
 
-    pw.Widget cell(String text, {bool bold = false}) => pw.Text(text,
-        style: pw.TextStyle(fontSize: 8,
-          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
-          color: navy));
     pw.Widget metric(String name, String value) => pw.Container(
       padding: const pw.EdgeInsets.all(11),
       decoration: pw.BoxDecoration(color: pale,
