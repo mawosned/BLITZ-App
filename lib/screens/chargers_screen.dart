@@ -113,7 +113,8 @@ class _ChargersScreenState extends State<ChargersScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => ListView(
+  Widget build(BuildContext context) =>
+    widget.store.liveMode ? _liveChargerList(context) : ListView(
     padding: const EdgeInsets.fromLTRB(7, 14, 7, 30), children: [
       Row(children: [
         const Expanded(child: BHeading('Wallboxen', subtitle: 'Geräte und Zugriff')),
@@ -282,4 +283,37 @@ class _ChargersScreenState extends State<ChargersScreen> {
     child: Text(label, style: TextStyle(fontSize: 8.3,
       color: color, fontWeight: FontWeight.w800)),
   );
+  Widget _liveChargerList(BuildContext context) => ListView(
+    padding: const EdgeInsets.fromLTRB(7, 14, 7, 30),
+    children: [
+      const BHeading('Wallboxen', subtitle: 'Echte Geräte vom Walectra-Testserver'),
+      const SizedBox(height: 13),
+      const BNotice('LIVE / LESEMODUS: Es sind nur Statusdaten sichtbar. RFID-Änderungen, Eigentumsübertragung und Gerätekonfiguration bleiben gesperrt.'),
+      const SizedBox(height: 12),
+      for (final box in widget.store.visibleChargers) ...[
+        BCard(glow: box.id == widget.store.activeChargerId,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(box.name, style: const TextStyle(
+              fontSize: 13, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 5),
+            Text(box.model + ' · ' + box.serial, style: TextStyle(
+              fontSize: 10, color: BlitzStyle.muted(context))),
+            const SizedBox(height: 9),
+            Text(box.online ? '● OCPP verbunden' : '● OCPP offline',
+              style: TextStyle(fontSize: 11,
+                color: box.online ? BlitzStyle.mint : BlitzStyle.amber)),
+            const SizedBox(height: 9),
+            SizedBox(width: double.infinity, child: BButton(
+              label: box.id == widget.store.activeChargerId
+                ? 'Aktive Wallbox' : 'Im Dashboard anzeigen',
+              filled: box.id != widget.store.activeChargerId,
+              onPressed: box.id == widget.store.activeChargerId
+                ? null : () => widget.store.selectCharger(box.id),
+              compact: true)),
+          ])),
+        const SizedBox(height: 10),
+      ],
+    ],
+  );
+
 }
