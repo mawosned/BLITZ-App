@@ -53,9 +53,12 @@ jobs:
           PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/ios-signing/profile.plist")
           PROFILE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/ios-signing/profile.plist")
           echo "PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
-          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          cp "$RUNNER_TEMP/ios-signing/app.mobileprovision" \
-            "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+          # Install in both the legacy and the current Xcode profile locations.
+          for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" \
+            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$dir"
+            cp "$RUNNER_TEMP/ios-signing/app.mobileprovision" "$dir/$PROFILE_UUID.mobileprovision"
+          done
           security create-keychain -p "$IOS_KEYCHAIN_PASSWORD" testflight.keychain-db
           security set-keychain-settings -lut 21600 testflight.keychain-db
           security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" testflight.keychain-db
@@ -66,6 +69,14 @@ jobs:
             -k "$IOS_KEYCHAIN_PASSWORD" testflight.keychain-db
           security list-keychains -d user -s testflight.keychain-db
           security default-keychain -s testflight.keychain-db
+          # A successful P12 import alone does not prove macOS trusts its signing identity.
+          # Fail explicitly before Flutter's generic "no development certificate" error.
+          echo "Available valid code-signing identities:"
+          security find-identity -v -p codesigning
+          if ! security find-identity -v -p codesigning | grep -q 'Apple Distribution:'; then
+            echo "::error title=Apple Distribution signing identity unavailable::Imported P12 is not a valid macOS code-signing identity. Check WWDR G3 certificate chain and P12 keypair."
+            exit 1
+          fi
       - name: Configure the Xcode signing and export options
         shell: bash
         run: |
@@ -80,11 +91,20 @@ jobs:
           text = text.replace('CODE_SIGN_STYLE = Automatic;', 'CODE_SIGN_STYLE = Manual;')
           text = text.replace('DEVELOPMENT_TEAM = "";', f'DEVELOPMENT_TEAM = {team};')
           text = text.replace('DEVELOPMENT_TEAM = ;', f'DEVELOPMENT_TEAM = {team};')
-          text = text.replace('PRODUCT_BUNDLE_IDENTIFIER = de.walectra.blitz;',
-            f'PRODUCT_BUNDLE_IDENTIFIER = de.walectra.blitz;\n'
+          # Flutter generates a fresh Xcode project without a DEVELOPMENT_TEAM entry.
+          # Set the team and manual distribution signing on every BLITZ app build config;
+          # otherwise Flutter looks for a *development* cert and rejects Distribution.
+          bundle_id = 'PRODUCT_BUNDLE_IDENTIFIER = de.walectra.blitz;'
+          if bundle_id not in text:
+              raise SystemExit('BLITZ iOS bundle identifier is missing')
+          text = text.replace(bundle_id,
+            f'{bundle_id}\n'
+            f'\t\t\t\tDEVELOPMENT_TEAM = {team};\n'
+            f'\t\t\t\tCODE_SIGN_STYLE = Manual;\n'
+            f'\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";\n'
             f'\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{profile}";')
-          if 'PROVISIONING_PROFILE_SPECIFIER' not in text:
-              raise SystemExit('Failed to configure signing profile')
+          if 'PROVISIONING_PROFILE_SPECIFIER' not in text or f'DEVELOPMENT_TEAM = {team};' not in text:
+              raise SystemExit('Failed to configure manual distribution signing')
           project.write_text(text)
           opts = {
               'method': 'app-store-connect',
