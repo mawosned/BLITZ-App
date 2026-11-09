@@ -1,0 +1,43 @@
+name: iOS TestFlight Demo - unsigned build
+
+on:
+  push:
+    branches: [feature/testflight-demo]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios-demo:
+    name: Compile safe demo for iOS (no distribution signing)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate BLITZ iOS Runner
+        run: bash scripts/prepare_ios_project.sh
+      - name: Resolve Flutter dependencies
+        run: flutter pub get
+      - name: Static analysis
+        run: flutter analyze
+      - name: Unit tests
+        run: flutter test
+      - name: Compile iOS Demo (unsigned)
+        run: >-
+          flutter build ios --release --no-codesign
+          --build-name=0.1.0
+          --build-number=${{ github.run_number }}
+          --dart-define=BLITZ_DEMO_ONLY=true
+      - name: Ensure Xcode iOS output was produced
+        run: |
+          test -d build/ios/iphoneos/Runner.app
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' build/ios/iphoneos/Runner.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' build/ios/iphoneos/Runner.app/Info.plist

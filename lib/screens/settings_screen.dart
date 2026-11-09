@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/demo_store.dart';
+import '../config/build_config.dart';
 import '../ui/brand.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -152,6 +153,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     padding: const EdgeInsets.fromLTRB(7, 14, 7, 30), children: [
       const BHeading('Einstellungen'),
       const SizedBox(height: 14),
+      if (BlitzBuildConfig.demoOnly) ...[
+        const BNotice('TESTFLIGHT-DEMO · Alle Wallboxen, RFID-Karten und Ladevorgänge sind simuliert. Es werden keine Befehle an echte Hardware gesendet.'),
+        const SizedBox(height: 11),
+      ] else ...[
       BCard(glow: widget.store.liveMode, child: Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Walectra-Testserver', style: TextStyle(
@@ -183,6 +188,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onPressed: widget.store.refreshLive)),
           ],
         ])),
+      ],
       const SizedBox(height: 11),
       BCard(child: Row(children: [
         Container(width: 40, height: 40, alignment: Alignment.center,

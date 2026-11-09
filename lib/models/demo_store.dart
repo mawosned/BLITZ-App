@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../services/blitz_live_api.dart';
+import '../config/build_config.dart';
 
 class BlitzCharger {
   BlitzCharger({required this.id, required this.name, required this.model,
@@ -143,6 +144,9 @@ class BlitzDemoStore extends ChangeNotifier {
       liveMode ? liveSessions : sessions;
 
   Future<void> commandLive({required bool stop}) async {
+    if (BlitzBuildConfig.demoOnly) {
+      throw StateError('TestFlight-Demo: Echte Ladebefehle sind deaktiviert.');
+    }
     if (!liveMode || liveCommandBusy) return;
     if (liveError != null || !active.online) {
       throw StateError('Wallbox offline oder Serververbindung gestört.');
@@ -195,6 +199,9 @@ class BlitzDemoStore extends ChangeNotifier {
   }
 
   Future<void> connectLive(String password) async {
+    if (BlitzBuildConfig.demoOnly) {
+      throw StateError('TestFlight-Demo: Die Verbindung zu echten Wallboxen ist deaktiviert.');
+    }
     if (charging) _stopDemoCharging(save: true);
     liveLoading = true;
     notifyListeners();
