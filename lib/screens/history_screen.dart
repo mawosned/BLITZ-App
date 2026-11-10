@@ -312,7 +312,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             color: s.tag.isEmpty ? BlitzStyle.muted(context) : BlitzStyle.mint)),
       ])),
       Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Text(s.kwh.toStringAsFixed(1).replaceAll('.', ',') + ' kWh',
+        Text((s.kwh > 0 && s.kwh < 0.01 ? '<0,01' : s.kwh.toStringAsFixed(s.kwh < 0.1 ? 2 : 1).replaceAll('.', ',')) + ' kWh',
           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
         Text((s.kwh * widget.store.tariff).toStringAsFixed(2)
