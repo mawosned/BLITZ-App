@@ -199,11 +199,13 @@ class _DailyEnergyChartState extends State<DailyEnergyChart> {
           '${data.first.date.month.toString().padLeft(2, '0')}.',
           style: TextStyle(fontSize: 9,
             color: BlitzStyle.muted(context))),
-        Text(data.length > 35
-            ? 'Tag antippen · seitlich scrollen'
-            : 'Tag antippen oder über Balken wischen',
+        Expanded(child: Text(data.length > 35
+            ? 'Seitlich scrollen · Tag wählen'
+            : 'Tippen oder wischen',
+          textAlign: TextAlign.center,
+          maxLines: 1, overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 9,
-            color: BlitzStyle.muted(context))),
+            color: BlitzStyle.muted(context)))),
         Text('${data.last.date.day.toString().padLeft(2, '0')}.'
           '${data.last.date.month.toString().padLeft(2, '0')}.',
           style: TextStyle(fontSize: 9,
