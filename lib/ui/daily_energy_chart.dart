@@ -16,16 +16,20 @@ List<DailyEnergyPoint> dailyEnergyTotals(
 ) {
   final first = DateTime(start.year, start.month, start.day);
   final last = DateTime(end.year, end.month, end.day);
-  final count = last.difference(first).inDays + 1;
+  // Use UTC calendar dates for indexing: local elapsed hours differ on DST days.
+  int ordinal(DateTime day) => DateTime.utc(day.year, day.month, day.day)
+    .millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+  final firstOrdinal = ordinal(first);
+  final count = ordinal(last) - firstOrdinal + 1;
   if (count <= 0) return const [];
   final values = List<double>.filled(count, 0);
   for (final session in sessions) {
     final day = DateTime(session.date.year, session.date.month, session.date.day);
-    final index = day.difference(first).inDays;
+    final index = ordinal(day) - firstOrdinal;
     if (index >= 0 && index < count) values[index] += session.kwh;
   }
   return List<DailyEnergyPoint>.generate(count, (i) =>
-    DailyEnergyPoint(first.add(Duration(days: i)), values[i]));
+    DailyEnergyPoint(DateTime(first.year, first.month, first.day + i), values[i]));
 }
 
 class DailyEnergyChart extends StatefulWidget {
