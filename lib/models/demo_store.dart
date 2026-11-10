@@ -393,6 +393,12 @@ class BlitzDemoStore extends ChangeNotifier {
   String get activeLabel => active.name;
   void selectCharger(String id) {
     if (charging) _stopDemoCharging(save: true);
+    if (!liveMode && id != activeChargerId) {
+      // Never display another charger's last session as the active charger.
+      chargingElapsedSeconds = 0;
+      chargingEnergyKwh = 0;
+      chargingCurve.clear();
+    }
     activeChargerId = id;
     if (liveMode) refreshLive();
     notifyListeners();
