@@ -68,12 +68,11 @@ class _ChargersScreenState extends State<ChargersScreen> {
               Navigator.pop(sheetContext);
               rename(charger);
             }),
-          ListTile(
-            leading: const Icon(Icons.move_up_outlined),
-            title: const Text('Wallbox übertragen'),
-            subtitle: const Text(
-              'Noch nicht verfügbar: Erfordert sichere Eigentümer- '
-              'und Berechtigungsprüfung im Backend.'),
+          const ListTile(
+            leading: Icon(Icons.move_up_outlined),
+            title: Text('Wallbox übertragen'),
+            subtitle: Text('Noch nicht verfügbar: Erfordert sichere '
+              'Eigentümer- und Berechtigungsprüfung im Backend.'),
             enabled: false),
           ListTile(
             leading: const Icon(Icons.delete_outline),
@@ -212,7 +211,46 @@ class _ChargersScreenState extends State<ChargersScreen> {
               IconButton(onPressed: () => openDeviceSettings(box),
                 icon: const Icon(Icons.settings_outlined, size: 19),
                 tooltip: 'Geräteeinstellungen'),
-           ])),
+            ]),
+          ])),
+        const SizedBox(height: 10),
+      ],
+      const SizedBox(height: 13),
+      Row(children: [
+        Expanded(child: BHeading('RFID & Nutzer',
+          subtitle: widget.store.active.name + ' · Wer darf an dieser Wallbox laden?')),
+        IconButton(
+          onPressed: exportRfid,
+          icon: const Icon(Icons.download_outlined, size: 18),
+          tooltip: 'RFID-Nutzer als CSV exportieren',
+        ),
+        TextButton.icon(onPressed: () => addCard(),
+          icon: const Icon(Icons.add, size: 14),
+          label: const Text('Karte')),
+      ]),
+      const SizedBox(height: 10),
+      BCard(padding: EdgeInsets.zero, child: Column(children: [
+        if (widget.store.rfids.where(
+          (c) => c.chargePointId == widget.store.activeChargerId).isEmpty)
+            const Padding(
+          padding: EdgeInsets.all(20), child: Text('Noch keine RFID-Karten')),
+        for (final card in widget.store.rfids.where(
+          (c) => c.chargePointId == widget.store.activeChargerId)) ...[
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+            child: Row(children: [
+              Container(width: 33, height: 33, alignment: Alignment.center,
+                decoration: BoxDecoration(color: BlitzStyle.mint.withAlpha(20),
+                  borderRadius: BorderRadius.circular(11)),
+                child: const Icon(Icons.credit_card, color: BlitzStyle.mint, size: 17)),
+              const SizedBox(width: 9),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(card.name, style: const TextStyle(fontSize: 11,
+                  fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                Text(card.user + ' · ' + card.uid,
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
+              ])),
               _tinyStatus(card.kind, card.kind == 'PRIVAT'
                 ? BlitzStyle.mint : const Color(0xFFB38BE7)),
               const SizedBox(width: 5),
