@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:blitz_app/main.dart';
 import 'package:blitz_app/ui/brand.dart';
@@ -80,6 +81,46 @@ void main() {
     await tester.pump();
     expect(find.text('BLITZ Zuhause'), findsWidgets);
     expect(find.text('Start'), findsWidgets);
+  });
+
+  testWidgets('dashboard has coherent session values and no empty schedule card',
+      (tester) async {
+    await openPairedDemo(tester);
+    expect(find.textContaining('00:00:00'), findsOneWidget);
+    expect(find.textContaining('2,3 kWh'), findsNothing);
+    expect(find.text('Kein Zeitplan vorhanden'), findsNothing);
+    expect(find.textContaining('keine OCPP-Bestätigung'), findsOneWidget);
+    expect(find.text('DEMO · Keine echten Messwerte'), findsOneWidget);
+  });
+
+  testWidgets('add-charger QR route renders native camera rather than skipping',
+      (tester) async {
+    await openPairedDemo(tester);
+    await tester.tap(find.text('Wallboxen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wallbox hinzufügen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('QR-Code scannen'));
+    await tester.pump();
+    expect(find.byType(MobileScanner), findsOneWidget);
+    expect(find.text('Ohne QR-Code fortfahren (Demo)'), findsOneWidget);
+  });
+
+  testWidgets('light-mode choice in Settings is saved and reflected in the UI',
+      (tester) async {
+    tester.view.physicalSize = const Size(470, 1700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await openPairedDemo(tester);
+    await tester.tap(find.text('Einstellungen').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Hell'));
+    await tester.tap(find.text('Hell'));
+    await tester.pumpAndSettle();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('blitz_dark_mode_v1'), false);
+    expect(find.byIcon(Icons.dark_mode_outlined), findsOneWidget);
   });
 
   testWidgets('BLITZ has the five Base44 navigation areas', (tester) async {
