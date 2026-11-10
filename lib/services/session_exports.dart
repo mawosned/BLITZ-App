@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:excel/excel.dart';
 import 'package:file_saver/file_saver.dart';
+import 'file_export_delivery.dart';
 import '../models/demo_store.dart';
 
 class SessionExportService {
@@ -40,7 +41,7 @@ class SessionExportService {
       ],
   ];
 
-  static Future<void> csv(List<BlitzSession> sessions, BlitzDemoStore store) async {
+  static Future<bool> csv(List<BlitzSession> sessions, BlitzDemoStore store) async {
     final output = StringBuffer('\uFEFF');
     output.write(columns.map(_csvCell).join(';') + '\r\n');
     for (final fields in rows(sessions, store)) {
@@ -53,12 +54,12 @@ class SessionExportService {
       output.write(sanitized.join(';') + '\r\n');
     }
     final bytes = Uint8List.fromList(utf8.encode(output.toString()));
-    await FileSaver.instance.saveFile(
+    return FileExportDelivery.save(
       name: 'BLITZ_Ladeverlauf', bytes: bytes,
-      fileExtension: 'csv', mimeType: MimeType.csv);
+      extension: 'csv', mimeType: MimeType.csv);
   }
 
-  static Future<void> xlsx(List<BlitzSession> sessions, BlitzDemoStore store) async {
+  static Future<bool> xlsx(List<BlitzSession> sessions, BlitzDemoStore store) async {
     final workbook = Excel.createExcel();
     final sheet = workbook['Ladevorgänge'];
     sheet.appendRow(columns.map((text) => TextCellValue(text)).toList());
@@ -71,8 +72,8 @@ class SessionExportService {
     }
     final content = workbook.save();
     if (content == null) throw StateError('Unable to encode XLSX workbook');
-    await FileSaver.instance.saveFile(
+    return FileExportDelivery.save(
       name: 'BLITZ_Ladeverlauf', bytes: Uint8List.fromList(content),
-      fileExtension: 'xlsx', mimeType: MimeType.microsoftExcel);
+      extension: 'xlsx', mimeType: MimeType.microsoftExcel);
   }
 }

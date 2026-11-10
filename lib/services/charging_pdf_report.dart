@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:file_saver/file_saver.dart';
+import 'file_export_delivery.dart';
 import '../models/demo_store.dart';
 
 /// Human-readable report for the same filtered sessions as CSV/XLSX.
@@ -16,7 +17,7 @@ class ChargingPdfReport {
   static String _number(num n, [int places = 2]) =>
       n.toStringAsFixed(places).replaceAll('.', ',');
 
-  static Future<void> export(List<BlitzSession> sessions, BlitzDemoStore store) async {
+  static Future<bool> export(List<BlitzSession> sessions, BlitzDemoStore store) async {
     final pdf = pw.Document(title: 'BLITZ Ladebericht', author: 'BLITZ / Walectra');
     final source = List<BlitzSession>.from(sessions)
       ..sort((a, b) => a.date.compareTo(b.date));
@@ -160,7 +161,7 @@ class ChargingPdfReport {
       ],
     ));
     final data = await pdf.save();
-    await FileSaver.instance.saveFile(name: 'BLITZ_Ladebericht',
-      bytes: data, fileExtension: 'pdf', mimeType: MimeType.pdf);
+    return FileExportDelivery.save(name: 'BLITZ_Ladebericht',
+      bytes: data, extension: 'pdf', mimeType: MimeType.pdf);
   }
 }

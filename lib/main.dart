@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'models/demo_store.dart';
 import 'screens/chargers_screen.dart';
 import 'screens/dashboard_screen.dart';
@@ -24,8 +25,36 @@ class _BlitzAppState extends State<BlitzApp> {
   final ValueNotifier<bool> darkMode = ValueNotifier<bool>(true);
   final BlitzDemoStore store = BlitzDemoStore();
 
+  static const _themePreference = 'blitz_dark_mode_v1';
+
+  @override
+  void initState() {
+    super.initState();
+    darkMode.addListener(_persistTheme);
+    _restoreTheme();
+  }
+
+  Future<void> _restoreTheme() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (mounted) darkMode.value = prefs.getBool(_themePreference) ?? true;
+    } catch (_) {
+      // Keep the default dark theme if preferences are unavailable.
+    }
+  }
+
+  Future<void> _persistTheme() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_themePreference, darkMode.value);
+    } catch (_) {
+      // Theme still changes in the active session.
+    }
+  }
+
   @override
   void dispose() {
+    darkMode.removeListener(_persistTheme);
     darkMode.dispose();
     store.dispose();
     super.dispose();
@@ -183,7 +212,7 @@ class _BlitzShellState extends State<BlitzShell> {
         constraints: const BoxConstraints(maxWidth: 500),
         child: Column(children: [
           Container(
-            height: 57,
+            height: 57 + MediaQuery.paddingOf(context).top,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
               gradient: BlitzStyle.cardGradient(context, glow: true),

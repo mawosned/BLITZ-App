@@ -40,15 +40,22 @@ class _DashboardScreenState extends State<DashboardScreen>
   Widget build(BuildContext context) {
     final store = widget.store;
     final current = store.active;
-    final elapsed = Duration(seconds: store.chargingElapsedSeconds);
+    // In idle state, show the last completed session *for this charger*.
+    // During / just after simulated charging, show its actual timer and energy.
+    final recent = store.lastDemoSessionForActive;
+    final useCurrent = store.charging || store.chargingElapsedSeconds > 0;
+    final seconds = useCurrent ? store.chargingElapsedSeconds
+        : (recent?.durationMinutes ?? 0) * 60;
+    final energy = useCurrent ? store.chargingEnergyKwh : (recent?.kwh ?? 0);
+    final elapsed = Duration(seconds: seconds);
     final elapsedText = [
       elapsed.inHours.toString().padLeft(2, '0'),
       (elapsed.inMinutes % 60).toString().padLeft(2, '0'),
       (elapsed.inSeconds % 60).toString().padLeft(2, '0'),
     ].join(':');
-    final energyText = store.liveMode ? '—' : store.charging
-        ? store.chargingEnergyKwh.toStringAsFixed(2).replaceAll('.', ',')
-        : '2,3';
+    final energyText = store.liveMode ? '—'
+        : energy.toStringAsFixed(2).replaceAll('.', ',');
+    final activeSchedules = store.schedules.where((s) => s.enabled).toList();
     return ListView(
       padding: const EdgeInsets.fromLTRB(7, 14, 7, 30),
       children: [
@@ -125,17 +132,19 @@ class _DashboardScreenState extends State<DashboardScreen>
                   child: StatLabel('Dauer', store.liveMode ? '—' : elapsedText))),
                 Container(width: 1, height: 53, color: BlitzStyle.line(context)),
                 Expanded(child: Padding(padding: const EdgeInsets.all(12),
-                  child: StatLabel('Ladestrom',
+                  child: StatLabel('Sollstrom',
                     store.liveMode ? '—' : store.currentAmps.toString() + ' A'))),
               ]),
             ),
             const SizedBox(height: 11),
             Row(children: [
-              Expanded(child: _connectionBox(context, 'NETZWERK', current.online ? 'Verbunden' : 'Offline',
-                current.online)),
+              Expanded(child: _connectionBox(context, 'NETZWERK', store.liveMode
+                ? (current.online ? 'Verbunden' : 'Offline') : 'Simuliert',
+                store.liveMode && current.online)),
               const SizedBox(width: 5),
-              Expanded(child: _connectionBox(context, 'OCPP',
-                current.online ? 'Verbunden' : 'Getrennt', current.online)),
+              Expanded(child: _connectionBox(context, 'OCPP', store.liveMode
+                ? (current.online ? 'Verbunden' : 'Getrennt') : 'Nur Demo',
+                store.liveMode && current.online)),
               const SizedBox(width: 5),
               Expanded(child: _connectionBox(context, 'LADEN',
                 store.liveMode ? (store.liveTransactionOpen ? 'Offen' : 'Kein Vorgang')
@@ -148,7 +157,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 ? (store.liveFetchedAt == null ? 'Keine Serverdaten'
                     : 'Serverdaten: ' + store.liveFetchedAt!.hour.toString().padLeft(2, '0')
                       + ':' + store.liveFetchedAt!.minute.toString().padLeft(2, '0'))
-                : 'Letzter Messwert vor 9 Sekunden',
+                : 'DEMO · Keine echten Messwerte',
                 style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context)))),
               Text(current.serial,
                 style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
@@ -197,7 +206,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             const Text('A', style: TextStyle(fontSize: 11)),
           ]),
           Align(alignment: Alignment.centerRight,
-            child: Text(store.currentAmps.toString() + ' A bestätigt (Demo)',
+            child: Text(store.currentAmps.toString() + ' A eingestellt · keine OCPP-Bestätigung (Demo)',
               style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context)))),
           const SizedBox(height: 8),
           SliderTheme(data: SliderTheme.of(context).copyWith(
@@ -235,24 +244,28 @@ class _DashboardScreenState extends State<DashboardScreen>
           }),
         ])),
         ],
-        const SizedBox(height: 14),
-        BCard(onTap: widget.openSchedule, child: Row(children: [
-          Container(padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(color: BlitzStyle.mint.withAlpha(20),
-              borderRadius: BorderRadius.circular(13)),
-            child: const Icon(Icons.calendar_month_outlined, color: BlitzStyle.mint, size: 22)),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Eyebrow('NÄCHSTER LADEVORGANG'),
-            const SizedBox(height: 8),
-            Text(store.schedules.isEmpty
-              ? 'Kein Zeitplan vorhanden'
-              : store.schedules.first.start + ' – ' + store.schedules.first.end,
-              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+        if (activeSchedules.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          BCard(onTap: widget.openSchedule, child: Row(children: [
+            Container(padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(color: BlitzStyle.mint.withAlpha(20),
+                borderRadius: BorderRadius.circular(13)),
+              child: const Icon(Icons.calendar_month_outlined,
+                color: BlitzStyle.mint, size: 22)),
+            const SizedBox(width: 12),
+            Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Eyebrow('AKTIVER LADEZEITPLAN'),
+                const SizedBox(height: 8),
+                Text(activeSchedules.first.start + ' – ' + activeSchedules.first.end,
+                  style: const TextStyle(fontSize: 11.5,
+                    fontWeight: FontWeight.w800)),
+              ])),
+            Text(store.currentAmps.toString() + ' A',
+              style: TextStyle(fontSize: 10,
+                color: BlitzStyle.muted(context))),
           ])),
-          Text(store.currentAmps.toString() + ' A',
-            style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context))),
-        ])),
+        ],
         const SizedBox(height: 13),
         if (store.liveMode && store.liveCommandMessage != null) ...[
           BNotice(store.liveCommandMessage!),

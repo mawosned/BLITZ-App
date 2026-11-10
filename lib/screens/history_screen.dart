@@ -83,7 +83,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   Future<void> exportCsv() async {
     try {
-      await SessionExportService.csv(results, widget.store);
+      final saved = await SessionExportService.csv(results, widget.store);
+      if (mounted && saved) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('CSV-Datei gespeichert.')));
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -94,7 +98,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   Future<void> exportXlsx() async {
     try {
-      await SessionExportService.xlsx(results, widget.store);
+      final saved = await SessionExportService.xlsx(results, widget.store);
+      if (mounted && saved) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('XLSX-Datei gespeichert.')));
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -105,7 +113,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   Future<void> exportPdf() async {
     try {
-      await ChargingPdfReport.export(results, widget.store);
+      final saved = await ChargingPdfReport.export(results, widget.store);
+      if (mounted && saved) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('PDF-Bericht gespeichert.')));
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(

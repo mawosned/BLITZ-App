@@ -241,9 +241,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       BCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Eyebrow('DARSTELLUNG'),
         const SizedBox(height: 12),
-        BSegment(labels: const ['Dunkel', 'Hell'],
-          selected: widget.darkMode.value ? 0 : 1,
-          onSelected: (i) => widget.darkMode.value = i == 0),
+        ValueListenableBuilder<bool>(
+          valueListenable: widget.darkMode,
+          builder: (context, dark, _) => BSegment(
+            labels: const ['Dunkel', 'Hell'],
+            selected: dark ? 0 : 1,
+            onSelected: (i) => widget.darkMode.value = i == 0,
+          ),
+        ),
         const SizedBox(height: 11),
         Text('☾  Smartes Laden. Zuhause.',
           style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context))),
