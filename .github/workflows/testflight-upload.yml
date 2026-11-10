@@ -1,9 +1,19 @@
-name: Publish BLITZ demo to TestFlight (manual)
+name: Publish BLITZ to TestFlight (manual)
 
-# This workflow cannot run until Apple signing material and App Store Connect
-# access are configured. It never enables a live charger connection.
+# Demo is the default. The optional live-readonly build can access staging
+# only after server-side operator authentication and allowlist authorization.
+# Neither variant includes physical remote-command capability.
 on:
   workflow_dispatch:
+    inputs:
+      app_mode:
+        description: 'Build mode (demo for colleagues, live-readonly for owner)'
+        required: true
+        type: choice
+        default: demo
+        options:
+          - demo
+          - live-readonly
 
 permissions:
   contents: read
@@ -161,13 +171,32 @@ jobs:
               plistlib.dump(opts,out)
           PY
       - run: flutter pub get
-      - name: Build signed TestFlight IPA (demo-only)
-        run: >-
-          flutter build ipa --release
-          --build-name=0.1.0
-          --build-number=${{ github.run_number }}
-          --dart-define=BLITZ_DEMO_ONLY=true
-          --export-options-plist=ios/ExportOptions.plist
+      - name: Build signed TestFlight IPA
+        shell: bash
+        env:
+          BLITZ_APP_MODE: ${{ inputs.app_mode }}
+        run: |
+          set -euo pipefail
+          case "$BLITZ_APP_MODE" in
+            demo)
+              DEMO_ONLY=true
+              echo "BLITZ TestFlight: demo-only (no network/hardware controls)"
+              ;;
+            live-readonly)
+              DEMO_ONLY=false
+              echo "BLITZ TestFlight: live READ-ONLY operator test; login required"
+              ;;
+            *)
+              echo "::error title=Unknown build mode::Only demo or live-readonly allowed"
+              exit 1
+              ;;
+          esac
+          flutter build ipa --release \
+            --build-name=0.1.0 \
+            --build-number=${{ github.run_number }} \
+            --dart-define=BLITZ_DEMO_ONLY="$DEMO_ONLY" \
+            --dart-define=BLITZ_LIVE_CONTROLS_ENABLED=false \
+            --export-options-plist=ios/ExportOptions.plist
       - name: Upload signed IPA to App Store Connect
         shell: bash
         run: |

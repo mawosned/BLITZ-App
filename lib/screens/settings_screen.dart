@@ -59,7 +59,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await widget.store.connectLive(password);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Walectra-Staging verbunden – nur Lesen.')));
+          content: Text('Walectra-Staging verbunden – echte Daten, nur Lesen.')));
       }
     } catch (e) {
       if (mounted) {
@@ -163,8 +163,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             fontSize: 13, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
           Text(widget.store.liveMode
-            ? 'LIVE / TEST · Start/Stop ohne zusätzliche Passwortabfrage'
-            : 'Demo aktiv · Echte Wallbox-Daten nach Anmeldung',
+            ? 'LIVE / LESETEST · Echte Daten, keine Fernsteuerung'
+            : 'Demo aktiv · Reale Daten nur nach geschützter Anmeldung',
             style: TextStyle(fontSize: 10,
               color: BlitzStyle.muted(context))),
           const SizedBox(height: 10),

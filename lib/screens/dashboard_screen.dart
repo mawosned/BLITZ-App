@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/demo_store.dart';
+import '../config/build_config.dart';
 import '../ui/brand.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -181,13 +182,12 @@ class _DashboardScreenState extends State<DashboardScreen>
             SizedBox(width: double.infinity,
               child: BButton(
                 label: store.liveMode
-                  ? (store.liveCommandBusy ? 'Warte auf OCPP-Rückmeldung…'
-                      : store.liveTransactionOpen ? 'Laden stoppen (LIVE)' : 'Laden starten (LIVE)')
+                  ? 'Ladesteuerung im Lesetest gesperrt'
                   : (store.charging ? 'Laden stoppen' : 'Laden starten'),
                 icon: (store.liveMode ? store.liveTransactionOpen : store.charging)
                     ? Icons.stop : Icons.play_arrow,
                 onPressed: !current.online || store.liveCommandBusy ||
-                    (store.liveMode && store.liveError != null)
+                    (store.liveMode && (store.liveError != null || !BlitzBuildConfig.liveControlsEnabled))
                   ? null
                   : store.liveMode ? runLiveCommand : store.toggleCharging,
               )),
@@ -205,7 +205,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ),
         const SizedBox(height: 14),
         if (store.liveMode) const BNotice(
-          'Stromregelung im Live-Modus gesperrt, bis OCPP-Kommandos und echte Messwertbestätigung sicher getestet wurden.'),
+          'LIVE / NUR LESEN: Echte Verbindungs- und Messdaten werden angezeigt. Fernstart, Fernstopp und Ladestromregelung sind deaktiviert.'),
         if (!store.liveMode) ...[
         BCard(child: Column(children: [
           Row(children: [

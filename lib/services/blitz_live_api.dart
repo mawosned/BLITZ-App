@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../config/build_config.dart';
 
 /// Staging only. Access token is kept in RAM, never localStorage or source.
 class BlitzLiveApi {
@@ -25,6 +26,9 @@ class BlitzLiveApi {
   }
 
   Future<Map<String,dynamic>> command(String chargePointId, bool stop) async {
+    if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.liveControlsEnabled) {
+      throw StateError('Fernsteuerung ist in diesem Test-Build deaktiviert.');
+    }
     final token = _token;
     if (token == null) {
       throw StateError('Bitte einmal am Testserver anmelden.');
