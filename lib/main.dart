@@ -254,12 +254,11 @@ class _BlitzShellState extends State<BlitzShell> {
               onInstaller: openInstaller),
           ])),
           Container(
-            margin: const EdgeInsets.fromLTRB(3, 0, 3, 3),
-            padding: const EdgeInsets.all(6),
+            // Full-bleed footer: no floating card, side gap or rounded corners.
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
             decoration: BoxDecoration(
-              color: BlitzStyle.panel(context),
-              border: Border.all(color: BlitzStyle.line(context)),
-              borderRadius: BorderRadius.circular(24),
+              gradient: BlitzStyle.cardGradient(context, glow: true),
+              border: Border(top: BorderSide(color: BlitzStyle.line(context))),
             ),
             child: SafeArea(top: false, child: Row(children: [
               for (var i = 0; i < items.length; i++)
@@ -267,7 +266,7 @@ class _BlitzShellState extends State<BlitzShell> {
                   onTap: () => switchTab(i),
                   borderRadius: BorderRadius.circular(18),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    padding: const EdgeInsets.symmetric(vertical: 6),
                     decoration: BoxDecoration(
                       gradient: i == selected ? LinearGradient(
                         colors: BlitzStyle.dark(context)
@@ -278,10 +277,10 @@ class _BlitzShellState extends State<BlitzShell> {
                     ),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       Icon(i == selected ? items[i].$2 : items[i].$1,
-                        size: 20,
+                        size: 19,
                         color: i == selected ? BlitzStyle.mint :
                           BlitzStyle.muted(context)),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 3),
                       Text(items[i].$3, maxLines: 1,
                         style: TextStyle(fontSize: 9,
                           fontWeight: i == selected ? FontWeight.w800 : FontWeight.w500,
