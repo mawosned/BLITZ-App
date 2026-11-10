@@ -40,15 +40,21 @@ class _DashboardScreenState extends State<DashboardScreen>
   Widget build(BuildContext context) {
     final store = widget.store;
     final current = store.active;
-    final elapsed = Duration(seconds: store.chargingElapsedSeconds);
+    // In idle state, show the last completed session *for this charger*.
+    // During / just after simulated charging, show its actual timer and energy.
+    final recent = store.lastDemoSessionForActive;
+    final useCurrent = store.charging || store.chargingElapsedSeconds > 0;
+    final seconds = useCurrent ? store.chargingElapsedSeconds
+        : (recent?.durationMinutes ?? 0) * 60;
+    final energy = useCurrent ? store.chargingEnergyKwh : (recent?.kwh ?? 0);
+    final elapsed = Duration(seconds: seconds);
     final elapsedText = [
       elapsed.inHours.toString().padLeft(2, '0'),
       (elapsed.inMinutes % 60).toString().padLeft(2, '0'),
       (elapsed.inSeconds % 60).toString().padLeft(2, '0'),
     ].join(':');
-    // Energy and elapsed time always refer to the same current/last demo session.
     final energyText = store.liveMode ? '—'
-        : store.chargingEnergyKwh.toStringAsFixed(2).replaceAll('.', ',');
+        : energy.toStringAsFixed(2).replaceAll('.', ',');
     final activeSchedules = store.schedules.where((s) => s.enabled).toList();
     return ListView(
       padding: const EdgeInsets.fromLTRB(7, 14, 7, 30),
