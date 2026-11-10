@@ -254,6 +254,7 @@ class _BlitzShellState extends State<BlitzShell> {
               onInstaller: openInstaller),
           ])),
           Container(
+            key: const ValueKey('blitz-footer'),
             // Full-bleed footer: no floating card, side gap or rounded corners.
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
             decoration: BoxDecoration(
