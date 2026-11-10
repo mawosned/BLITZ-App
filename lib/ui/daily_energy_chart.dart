@@ -44,6 +44,7 @@ class _DailyEnergyChartState extends State<DailyEnergyChart> {
   DateTime? selectedDate;
   final ScrollController _scroll = ScrollController();
   String? _scrolledWindow;
+  Offset? _gestureStart;
 
   @override
   void didUpdateWidget(covariant DailyEnergyChart oldWidget) {
@@ -129,9 +130,23 @@ class _DailyEnergyChartState extends State<DailyEnergyChart> {
           });
         }
         return Listener(
+          key: const ValueKey('daily-energy-bars'),
           behavior: HitTestBehavior.opaque,
-          onPointerDown: (event) => _selectPointer(event, extent, data),
-          onPointerMove: (event) => _selectPointer(event, extent, data),
+          onPointerDown: (event) {
+            _gestureStart = event.localPosition;
+            _selectPointer(event, extent, data);
+          },
+          onPointerMove: (event) {
+            final start = _gestureStart;
+            if (start == null) return;
+            final delta = event.localPosition - start;
+            // Vertical scrolling keeps working without changing the day.
+            if (delta.dx.abs() >= delta.dy.abs()) {
+              _selectPointer(event, extent, data);
+            }
+          },
+          onPointerUp: (_) => _gestureStart = null,
+          onPointerCancel: (_) => _gestureStart = null,
           child: ListView.builder(
             controller: _scroll,
             scrollDirection: Axis.horizontal,
