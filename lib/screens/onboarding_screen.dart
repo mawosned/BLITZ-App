@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/demo_store.dart';
 import '../ui/brand.dart';
 
@@ -184,18 +185,61 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ]);
       case 1:
         return Column(children: [
-          const BHeading('Wallbox suchen', subtitle: 'Schritt 2 – Scan-Vorschau'),
+          BHeading(usingQr ? 'QR-Code scannen' : 'Wallbox suchen',
+            subtitle: usingQr
+              ? 'Schritt 2 – echte Kameravorschau (Demo)'
+              : 'Schritt 2 – Bluetooth-Geräte in der Nähe (Demo)'),
           const SizedBox(height: 16),
-          _icon(usingQr ? Icons.qr_code_scanner : Icons.bluetooth_searching),
-          const SizedBox(height: 13),
-          Text(usingQr ? 'QR-Code-Scan (Demo)' : 'Bluetooth-Geräte in der Nähe (Demo)',
-            style: const TextStyle(fontWeight: FontWeight.w800)),
+          if (usingQr) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: SizedBox(height: 285, child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Native camera preview, but no QR payload is consumed,
+                  // stored, transmitted or used to pair a real wallbox.
+                  MobileScanner(
+                    onDetect: (_) {},
+                    errorBuilder: (context, error) => Container(
+                      color: const Color(0xFF101C1E),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.all(20),
+                      child: const Text(
+                        'Kamera nicht verfügbar. Bitte den Kamerazugriff '
+                        'in den iPhone-Einstellungen für BLITZ erlauben.',
+                        textAlign: TextAlign.center)),
+                  ),
+                  IgnorePointer(child: Center(child: Container(
+                    width: 180, height: 180,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: BlitzStyle.mint, width: 2.5),
+                      borderRadius: BorderRadius.circular(18)),
+                    child: const Center(child: Icon(Icons.qr_code_2,
+                      size: 48, color: Colors.white70)),
+                  ))),
+                ],
+              )),
+            ),
+            const SizedBox(height: 13),
+            const BNotice('Die Kamera zeigt bereits ein echtes Bild. '
+              'Der QR-Inhalt wird in dieser Demoversion nicht ausgewertet.'),
+          ] else ...[
+            const SizedBox(height: 30),
+            _icon(Icons.bluetooth_searching),
+            const SizedBox(height: 14),
+            const Text('Bluetooth-Suche (Demo)',
+              style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 13),
+            const BNotice('Bluetooth-Geräte werden nur simuliert. '
+              'Eine echte BLE-Kopplung folgt nach Integration des Geräteprotokolls.',
+              warning: true),
+          ],
           const SizedBox(height: 17),
-          SizedBox(width: double.infinity, child: BButton(label: 'Gefundene Geräte anzeigen',
-            icon: Icons.search, onPressed: next)),
-          const SizedBox(height: 13),
-          const BNotice('Die tatsächliche BLE-Suche und der native QR-Scanner '
-            'werden nach Integration des Flosa-Protokolls aktiviert.', warning: true),
+          SizedBox(width: double.infinity, child: BButton(
+            label: usingQr
+                ? 'Ohne QR-Code fortfahren (Demo)'
+                : 'Gefundene Demo-Geräte anzeigen',
+            icon: Icons.arrow_forward, onPressed: next)),
         ]);
       case 2:
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
