@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:blitz_app/services/blitz_live_api.dart';
+import 'package:blitz_app/config/build_config.dart';
 
 void main() {
   test('staging login uses no admin API key and token stays transient', () async {
@@ -44,7 +45,8 @@ void main() {
     api.dispose();
   });
 
-  test('hardware commands reuse login without additional password', () async {
+  test('read-only TestFlight variant rejects all physical commands', () async {
+    expect(BlitzBuildConfig.liveControlsEnabled, false);
     final requests = <http.Request>[];
     final client = MockClient((request) async {
       requests.add(request);
@@ -63,12 +65,10 @@ void main() {
     await expectLater(api.command('WAL-TEST-001', false), throwsStateError);
     expect(requests, isEmpty);
     await api.login('operator-password');
-    final response = await api.command('WAL-TEST-001', false);
-    expect(response['confirmed'], false);
-    expect(requests.length, 2);
-    expect(requests.last.headers['Authorization'], 'Bearer operator-test');
-    expect(requests.last.headers.containsKey('X-API-Key'), false);
-    expect(requests.any((req) => req.url.path.contains('/unlock')), false);
+    await expectLater(api.command('WAL-TEST-001', false), throwsStateError);
+    await expectLater(api.command('WAL-TEST-001', true), throwsStateError);
+    expect(requests.length, 1); // Only the login request was transmitted.
+    expect(requests.every((req) => !req.url.path.contains('remote-')), true);
     api.disconnect();
     await expectLater(api.command('WAL-TEST-001', true), throwsStateError);
     api.dispose();
