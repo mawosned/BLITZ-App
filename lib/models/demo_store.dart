@@ -184,6 +184,14 @@ class BlitzDemoStore extends ChangeNotifier {
   Timer? _liveRefresh;
   bool _refreshBusy = false;
 
+  BlitzSession? get lastDemoSessionForActive {
+    // The newest session is at the beginning of the demo history.
+    for (final session in sessions) {
+      if (session.chargerId == activeChargerId) return session;
+    }
+    return null;
+  }
+
   List<BlitzCharger> get visibleChargers =>
       liveMode ? liveChargers : chargers;
   List<BlitzSession> get visibleSessions =>
