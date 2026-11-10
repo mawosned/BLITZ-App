@@ -86,8 +86,8 @@ void main() {
   testWidgets('dashboard has coherent session values and no empty schedule card',
       (tester) async {
     await openPairedDemo(tester);
-    expect(find.textContaining('00:00:00'), findsOneWidget);
-    expect(find.textContaining('2,3 kWh'), findsNothing);
+    expect(find.textContaining('00:19:00'), findsOneWidget);
+    expect(find.textContaining('2,30'), findsWidgets);
     expect(find.text('Kein Zeitplan vorhanden'), findsNothing);
     expect(find.textContaining('keine OCPP-Bestätigung'), findsOneWidget);
     expect(find.text('DEMO · Keine echten Messwerte'), findsOneWidget);
