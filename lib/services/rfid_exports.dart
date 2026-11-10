@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:file_saver/file_saver.dart';
+import 'file_export_delivery.dart';
 import '../models/demo_store.dart';
 
 /// Export only the RFID permissions visible on the selected charger.
@@ -43,12 +44,12 @@ class RfidExportService {
     return output.toString();
   }
 
-  static Future<void> csv(List<BlitzRfid> cards, BlitzDemoStore store) async {
+  static Future<bool> csv(List<BlitzRfid> cards, BlitzDemoStore store) async {
     final bytes = Uint8List.fromList(utf8.encode(csvText(cards, store)));
-    await FileSaver.instance.saveFile(
+    return FileExportDelivery.save(
       name: 'BLITZ_RFID_Nutzer',
       bytes: bytes,
-      fileExtension: 'csv',
+      extension: 'csv',
       mimeType: MimeType.csv,
     );
   }
