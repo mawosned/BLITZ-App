@@ -50,6 +50,42 @@ class _ChargersScreenState extends State<ChargersScreen> {
     if (ok == true) widget.store.removeCharger(charger.id);
   }
 
+  void openDeviceSettings(BlitzCharger charger) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            title: Text(charger.name,
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: const Text('Geräteeinstellungen')),
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('Wallbox umbenennen'),
+            onTap: () {
+              Navigator.pop(sheetContext);
+              rename(charger);
+            }),
+          const ListTile(
+            leading: Icon(Icons.move_up_outlined),
+            title: Text('Wallbox übertragen'),
+            subtitle: Text('Noch nicht verfügbar: Erfordert sichere '
+              'Eigentümer- und Berechtigungsprüfung im Backend.'),
+            enabled: false),
+          ListTile(
+            leading: const Icon(Icons.delete_outline),
+            title: const Text('Wallbox entfernen'),
+            onTap: () {
+              Navigator.pop(sheetContext);
+              remove(charger);
+            }),
+        ]),
+      )),
+    );
+  }
+
   Future<void> addCard({String? scannedUid}) async {
     final name = TextEditingController();
     final owner = TextEditingController();
@@ -142,8 +178,10 @@ class _ChargersScreenState extends State<ChargersScreen> {
                       style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context)))),
                   ]),
                 ])),
-              _tinyStatus(box.online ? '● ABGESCHLOSSEN' : '● OFFLINE',
-                box.online ? BlitzStyle.muted(context) : BlitzStyle.amber),
+              _tinyStatus('● ' + widget.store.chargerStatusLabel(box),
+                !box.online ? BlitzStyle.amber :
+                  widget.store.chargerState(box) == ChargerDisplayState.charging
+                    ? BlitzStyle.mint : BlitzStyle.muted(context)),
             ]),
             const SizedBox(height: 13),
             Container(padding: const EdgeInsets.all(12),
@@ -170,28 +208,10 @@ class _ChargersScreenState extends State<ChargersScreen> {
                   style: TextButton.styleFrom(
                     textStyle: const TextStyle(fontSize: 9),
                     foregroundColor: BlitzStyle.mint)),
-              IconButton(onPressed: () => rename(box),
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                tooltip: 'Umbenennen'),
-              IconButton(onPressed: () => remove(box),
-                icon: const Icon(Icons.delete_outline, size: 18),
-                tooltip: 'Entfernen'),
+              IconButton(onPressed: () => openDeviceSettings(box),
+                icon: const Icon(Icons.settings_outlined, size: 19),
+                tooltip: 'Geräteeinstellungen'),
             ]),
-            SizedBox(width: double.infinity, child: BButton(
-              label: 'Eigentum übertragen', icon: Icons.link,
-              filled: false, compact: true,
-              onPressed: () => showDialog<void>(context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Eigentum übertragen'),
-                  content: const Text('Später startet hier ein sicherer, '
-                    'serverseitiger Prozess zur Eigentumsübertragung. '
-                    'Ein Scan allein gibt keine Eigentumsrechte frei.'),
-                  actions: [
-                    FilledButton(onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Verstanden')),
-                  ],
-                )),
-            )),
           ])),
         const SizedBox(height: 10),
       ],

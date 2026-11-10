@@ -1,9 +1,9 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../services/session_exports.dart';
 import '../services/charging_pdf_report.dart';
 import '../models/demo_store.dart';
 import '../ui/brand.dart';
+import '../ui/daily_energy_chart.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key, required this.store});
@@ -28,13 +28,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
   void refresh() { if (mounted) setState(() {}); }
 
   List<BlitzSession> get results {
-    final latest = widget.store.visibleSessions.isNotEmpty
-        ? widget.store.visibleSessions.first.date : DateTime.now();
-    final from = range == null ? latest.subtract(Duration(
-        days: period == 0 ? 7 : period == 1 ? 30 : 365))
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final from = range == null
+        ? today.subtract(Duration(days: period == 0 ? 6 : period == 1 ? 29 : 364))
         : DateTime(range!.start.year, range!.start.month, range!.start.day,
             fromTime.hour, fromTime.minute);
-    final to = range == null ? latest.add(const Duration(days: 1))
+    final to = range == null ? now
         : DateTime(range!.end.year, range!.end.month, range!.end.day,
             untilTime.hour, untilTime.minute, 59, 999);
     return widget.store.visibleSessions.where((s) =>
@@ -133,21 +133,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final displayedEnergy = total;
     final displayedCount = matches.length;
     final displayedPrice = displayedEnergy * widget.store.tariff;
-    final anchor = widget.store.visibleSessions.isEmpty
-        ? DateTime.now() : widget.store.visibleSessions.first.date;
-    final chartFrom = range?.start ?? anchor.subtract(
-      Duration(days: period == 0 ? 6 : period == 1 ? 29 : 364));
-    final chartTo = range?.end ?? anchor;
-    final spanSeconds = math.max(1,
-      chartTo.difference(chartFrom).inSeconds + 86400);
-    final bucketTotals = List<double>.filled(20, 0);
-    for (final session in matches) {
-      final position = session.date.difference(chartFrom).inSeconds;
-      final index = (position / spanSeconds * bucketTotals.length)
-          .floor().clamp(0, bucketTotals.length - 1);
-      bucketTotals[index] += session.kwh;
-    }
-    final maxBucket = bucketTotals.fold<double>(0, math.max);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final chartFrom = range == null
+        ? today.subtract(Duration(days: period == 0 ? 6 : period == 1 ? 29 : 364))
+        : DateTime(range!.start.year, range!.start.month, range!.start.day);
+    final chartTo = range == null ? today
+        : DateTime(range!.end.year, range!.end.month, range!.end.day);
     return ListView(padding: const EdgeInsets.fromLTRB(7, 14, 7, 30), children: [
       const BHeading('Verlauf', subtitle: 'Ladevorgänge und Energie'),
       const SizedBox(height: 13),
@@ -261,47 +253,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
           unit: ' kWh', big: true))),
       ]),
       const SizedBox(height: 13),
-      BCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Expanded(child: Text('Energie pro Tag', style: TextStyle(
-            fontSize: 12, fontWeight: FontWeight.w800))),
-          Text('KWH', style: TextStyle(fontSize: 10,
-            letterSpacing: 1, color: BlitzStyle.muted(context))),
-        ]),
-        const SizedBox(height: 19),
-        SizedBox(height: 140, child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            for (final totalKwh in bucketTotals)
-              Expanded(child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 240),
-                  height: maxBucket <= 0 ? 3 :
-                    math.max(3, totalKwh / maxBucket * 122),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0xFF1AB99B), Color(0xFF096454)]),
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(4)),
-                  ),
-                ),
-              )),
-          ],
-        )),
-        const SizedBox(height: 9),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Text(germanDate(chartFrom).substring(0, 6),
-            style: TextStyle(fontSize: 8, color: BlitzStyle.muted(context))),
-          Text('Energie: ' +
-            total.toStringAsFixed(1).replaceAll('.', ',') + ' kWh',
-            style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
-          Text(germanDate(chartTo).substring(0, 6),
-            style: TextStyle(fontSize: 8, color: BlitzStyle.muted(context))),
-        ]),
-      ])),
+      BCard(child: DailyEnergyChart(
+        sessions: matches, from: chartFrom, to: chartTo)),
       const SizedBox(height: 20),
       Text('Alle Ladevorgänge (' + displayedCount.toString() + ')',
         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
@@ -359,7 +312,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             color: s.tag.isEmpty ? BlitzStyle.muted(context) : BlitzStyle.mint)),
       ])),
       Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Text(s.kwh.toStringAsFixed(1).replaceAll('.', ',') + ' kWh',
+        Text((s.kwh > 0 && s.kwh < 0.01 ? '<0,01' : s.kwh.toStringAsFixed(s.kwh < 0.1 ? 2 : 1).replaceAll('.', ',')) + ' kWh',
           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
         Text((s.kwh * widget.store.tariff).toStringAsFixed(2)
