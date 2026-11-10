@@ -80,42 +80,50 @@ class _DashboardScreenState extends State<DashboardScreen>
                   Row(children: [
                     BDot(color: current.online ? BlitzStyle.mint : BlitzStyle.amber, size: 6),
                     const SizedBox(width: 5),
-                    Text(current.model + ' · ' + (current.online ? 'Online' : 'Offline'),
+                    Text(current.model + ' · ' + (current.online ? (store.liveMode ? 'OCPP verbunden' : 'Online (Demo)') : 'Offline'),
                       style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context))),
                   ]),
                 ]),
               )),
-              _statusPill(context, store.liveMode
-                ? (store.liveTransactionOpen ? '● TRANSAKTION OFFEN' : '● KEINE TRANSAKTION')
-                : (store.charging ? '● LÄDT' : '● ABGESCHLOSSEN')),
+              _statusPill(context, '● ' + store.chargerStatusLabel(current)),
             ]),
             const SizedBox(height: 20),
-            Row(children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(store.liveMode
-                  ? (store.livePowerKw?.toStringAsFixed(1).replaceAll('.', ',') ?? '—')
-                  : store.displayedPowerKw.toStringAsFixed(1).replaceAll('.', ','), style: TextStyle(
-                  fontSize: 56, fontWeight: FontWeight.w800, height: 1,
-                  letterSpacing: -2.3, color: BlitzStyle.foreground(context))),
-                const SizedBox(height: 3),
-                const Eyebrow('LADELEISTUNG'),
-              ])),
-              Text('kW', style: TextStyle(color: BlitzStyle.muted(context), fontSize: 14)),
-              const SizedBox(width: 13),
-              SizedBox(width: 94, height: 63,
-                child: store.liveMode
-                  ? Center(child: Text('Messkurve\nfolgt',
-                      textAlign: TextAlign.center, style: TextStyle(
-                        color: BlitzStyle.muted(context), fontSize: 9)))
-                  : CustomPaint(painter: _CurvePainter(
-                  points: List<ChargingPoint>.of(store.chargingCurve),
-                  elapsedSeconds: store.chargingElapsedSeconds,
-                  maxKw: current.maxKw,
-                  active: store.charging,
-                  line: BlitzStyle.mint.withAlpha(store.charging ? 220 : 65),
+            LayoutBuilder(builder: (context, constraints) {
+              final value = store.liveMode
+                ? (store.livePowerKw?.toStringAsFixed(1).replaceAll('.', ',') ?? '—')
+                : store.displayedPowerKw.toStringAsFixed(1).replaceAll('.', ',');
+              final numberSize = constraints.maxWidth < 310 ? 46.0 : 53.0;
+              return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic, children: [
+                    Text(value, style: TextStyle(
+                      fontSize: numberSize, fontWeight: FontWeight.w800,
+                      height: 1, letterSpacing: -2.3,
+                      color: BlitzStyle.foreground(context))),
+                    const SizedBox(width: 4),
+                    Text('kW', style: TextStyle(
+                      color: BlitzStyle.muted(context), fontSize: 14)),
+                  ]),
+                  const SizedBox(height: 3),
+                  const Eyebrow('LADELEISTUNG'),
+                ]),
+                const SizedBox(width: 14),
+                Expanded(child: SizedBox(height: 82,
+                  child: store.liveMode
+                    ? Center(child: Text('Messkurve\nfolgt',
+                        textAlign: TextAlign.center, style: TextStyle(
+                          color: BlitzStyle.muted(context), fontSize: 9)))
+                    : CustomPaint(painter: _CurvePainter(
+                        points: List<ChargingPoint>.of(store.chargingCurve),
+                        elapsedSeconds: store.chargingElapsedSeconds,
+                        maxKw: current.maxKw,
+                        active: store.charging,
+                        line: BlitzStyle.mint.withAlpha(store.charging ? 240 : 75),
+                      )),
                 )),
-              ),
-            ]),
+              ]);
+            }),
             const SizedBox(height: 20),
             Container(
               decoration: BoxDecoration(
@@ -344,8 +352,19 @@ class _CurvePainter extends CustomPainter {
           y(last.kw));
       path.lineTo(width, y(last.kw));
     }
+    if (active && points.isNotEmpty) {
+      final fill = Path.from(path)
+        ..lineTo(width, height - 6)
+        ..lineTo(0, height - 6)
+        ..close();
+      canvas.drawPath(fill, Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter, end: Alignment.bottomCenter,
+          colors: [BlitzStyle.mint.withAlpha(33), BlitzStyle.mint.withAlpha(4)],
+        ).createShader(Offset.zero & size));
+    }
     canvas.drawPath(path, Paint()..color = line
-      ..style = PaintingStyle.stroke..strokeWidth = 1.8
+      ..style = PaintingStyle.stroke..strokeWidth = 2.6
       ..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round);
   }
 
