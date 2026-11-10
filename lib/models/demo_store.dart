@@ -7,6 +7,7 @@ import '../config/build_config.dart';
 class BlitzCharger {
   BlitzCharger({required this.id, required this.name, required this.model,
     required this.serial, this.online = true, this.firmware = '2.4.1',
+    this.ocppStatus,
     this.maxKw = 11, this.maxAmps = 16, this.lastSeen = 'vor 8 Sekunden'});
   final String id;
   String name;
@@ -14,10 +15,14 @@ class BlitzCharger {
   final String serial;
   bool online;
   String firmware;
+  /// Actual connector state reported by the backend, if available.
+  String? ocppStatus;
   double maxKw;
   int maxAmps;
   String lastSeen;
 }
+
+enum ChargerDisplayState { ready, charging, paused, offline, fault, preparing, unknown }
 
 class BlitzRfid {
   BlitzRfid({required this.id, required this.uid, required this.name,
@@ -192,6 +197,39 @@ class BlitzDemoStore extends ChangeNotifier {
     return null;
   }
 
+  ChargerDisplayState chargerState(BlitzCharger device) {
+    if (!device.online) return ChargerDisplayState.offline;
+    if (!liveMode) {
+      return device.id == activeChargerId && charging
+          ? ChargerDisplayState.charging : ChargerDisplayState.ready;
+    }
+    // A live OCPP connection alone cannot prove the charger is ready.
+    switch (device.ocppStatus?.toLowerCase().trim()) {
+      case 'available': return ChargerDisplayState.ready;
+      case 'charging': return ChargerDisplayState.charging;
+      case 'suspendedev':
+      case 'suspendedevse': return ChargerDisplayState.paused;
+      case 'faulted': return ChargerDisplayState.fault;
+      case 'unavailable': return ChargerDisplayState.offline;
+      case 'preparing':
+      case 'finishing':
+      case 'reserved': return ChargerDisplayState.preparing;
+      default: return ChargerDisplayState.unknown;
+    }
+  }
+
+  String chargerStatusLabel(BlitzCharger device) {
+    switch (chargerState(device)) {
+      case ChargerDisplayState.ready: return 'BEREIT';
+      case ChargerDisplayState.charging: return 'LÄDT';
+      case ChargerDisplayState.paused: return 'PAUSIERT';
+      case ChargerDisplayState.offline: return 'OFFLINE';
+      case ChargerDisplayState.fault: return 'FEHLER';
+      case ChargerDisplayState.preparing: return 'VORBEREITUNG';
+      case ChargerDisplayState.unknown: return 'STATUS UNBEKANNT';
+    }
+  }
+
   List<BlitzCharger> get visibleChargers =>
       liveMode ? liveChargers : chargers;
   List<BlitzSession> get visibleSessions =>
@@ -296,6 +334,7 @@ class BlitzDemoStore extends ChangeNotifier {
         id: id, name: id, serial: id,
         model: (m['model'] ?? m['vendor'] ?? 'OCPP 1.6J').toString(),
         online: m['online'] == true,
+        ocppStatus: (m['connector_status'] ?? m['ocpp_status'] ?? m['status'])?.toString(),
         firmware: '–',
         maxKw: 11, maxAmps: 16,
         lastSeen: m['last_seen']?.toString() ?? 'unbekannt',
@@ -341,6 +380,10 @@ class BlitzDemoStore extends ChangeNotifier {
           '/chargers/${Uri.encodeComponent(activeChargerId)}/live')
           as Map<String, dynamic>;
         liveTransactionOpen = raw['ocpp_transaction_open'] == true;
+        final connectorStatus = raw['connector_status'] ?? raw['ocpp_status'] ?? raw['status'];
+        if (connectorStatus is String && connectorStatus.isNotEmpty) {
+          active.ocppStatus = connectorStatus;
+        }
         livePowerKw = null;
         final readings = (raw['last_meter_readings'] as List<dynamic>? ?? []);
         for (final item in readings) {
