@@ -236,8 +236,8 @@ class BlitzDemoStore extends ChangeNotifier {
       liveMode ? liveSessions : sessions;
 
   Future<void> commandLive({required bool stop}) async {
-    if (BlitzBuildConfig.demoOnly) {
-      throw StateError('TestFlight-Demo: Echte Ladebefehle sind deaktiviert.');
+    if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.liveControlsEnabled) {
+      throw StateError('Live-Lesetest: Echte Ladebefehle sind in diesem Build gesperrt.');
     }
     if (!liveMode || liveCommandBusy) return;
     if (liveError != null || !active.online) {
@@ -291,6 +291,7 @@ class BlitzDemoStore extends ChangeNotifier {
   }
 
   Future<void> connectLive(String password) async {
+    // A per-device operator login is required; the binary itself grants no access.
     if (BlitzBuildConfig.demoOnly) {
       throw StateError('TestFlight-Demo: Die Verbindung zu echten Wallboxen ist deaktiviert.');
     }
