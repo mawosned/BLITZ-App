@@ -71,8 +71,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                 ],
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text(current.name, style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w800)),
+                    Flexible(child: Text(current.name,
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w800))),
                     const SizedBox(width: 10),
                     Icon(Icons.keyboard_arrow_down, size: 16, color: BlitzStyle.muted(context)),
                   ]),
@@ -80,8 +82,13 @@ class _DashboardScreenState extends State<DashboardScreen>
                   Row(children: [
                     BDot(color: current.online ? BlitzStyle.mint : BlitzStyle.amber, size: 6),
                     const SizedBox(width: 5),
-                    Text(current.model + ' · ' + (current.online ? (store.liveMode ? 'OCPP verbunden' : 'Online (Demo)') : 'Offline'),
-                      style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context))),
+                    Flexible(child: Text(current.model + ' · ' +
+                        (current.online
+                          ? (store.liveMode ? 'OCPP verbunden' : 'Online (Demo)')
+                          : 'Offline'),
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 10,
+                        color: BlitzStyle.muted(context)))),
                   ]),
                 ]),
               )),
