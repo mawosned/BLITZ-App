@@ -159,6 +159,40 @@ void main() {
     expect(find.text('CSV'), findsOneWidget);
   });
 
+  testWidgets('navigation footer fills phone width without floating corners',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await openPairedDemo(tester);
+    final footer = tester.getRect(find.byKey(const ValueKey('blitz-footer')));
+    expect(footer.left, 0);
+    expect(footer.right, 390);
+    final container = tester.widget<Container>(
+      find.byKey(const ValueKey('blitz-footer')));
+    final decoration = container.decoration! as BoxDecoration;
+    expect(decoration.borderRadius, isNull);
+  });
+
+  testWidgets('ownership transfer is not a prominent or executable button',
+      (tester) async {
+    tester.view.physicalSize = const Size(470, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await openPairedDemo(tester);
+    await tester.tap(find.text('Wallboxen').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Eigentum übertragen'), findsNothing);
+    await tester.tap(find.byTooltip('Geräteeinstellungen').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Wallbox übertragen'), findsOneWidget);
+    final action = tester.widget<ListTile>(
+      find.widgetWithText(ListTile, 'Wallbox übertragen'));
+    expect(action.enabled, isFalse);
+  });
+
   testWidgets('onboarding has 11 steps and nearby device option', (tester) async {
     await openPairedDemo(tester);
     await tester.tap(find.text('Wallboxen').last);
