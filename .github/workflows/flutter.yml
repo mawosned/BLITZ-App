@@ -18,4 +18,7 @@ jobs:
         run: flutter create . --project-name blitz_app --platforms=android,ios
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test
+      - name: Test demo and read-only command safety
+        run: flutter test
+      - name: Test live-control operator command path (mock backend)
+        run: flutter test --dart-define=BLITZ_DEMO_ONLY=false --dart-define=BLITZ_LIVE_CONTROLS_ENABLED=true
