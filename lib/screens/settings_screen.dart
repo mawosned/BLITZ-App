@@ -39,7 +39,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         title: const Text('BLITZ Testserver'),
         content: Column(mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Nur Lesemodus. Anmeldung mit dem separaten BLITZ-Testpasswort, nicht mit dem OCPP-Adminschlüssel.'),
+            Text(BlitzBuildConfig.liveControlsEnabled
+              ? 'Operator-Test: Anmeldung mit dem separaten BLITZ-Testpasswort. '
+                'Danach können Start und Stop echte OCPP-Kommandos auslösen. '
+                'Nur deine eigene freigegebene Wallbox verwenden, '
+                'niemals den OCPP-Adminschlüssel eingeben.'
+              : 'Nur Lesemodus. Anmeldung mit dem separaten BLITZ-Testpasswort, '
+                'nicht mit dem OCPP-Adminschlüssel.'),
             const SizedBox(height: 12),
             TextField(controller: controller, obscureText: true,
               decoration: const InputDecoration(labelText: 'Testpasswort'),
@@ -59,7 +65,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await widget.store.connectLive(password);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Walectra-Staging verbunden – echte Daten, nur Lesen.')));
+          content: Text(BlitzBuildConfig.liveControlsEnabled
+            ? 'Walectra-Testserver verbunden · Start/Stop nur mit Berechtigung.'
+            : 'Walectra-Staging verbunden – echte Daten, nur Lesen.')));
       }
     } catch (e) {
       if (mounted) {
@@ -163,7 +171,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             fontSize: 13, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
           Text(widget.store.liveMode
-            ? 'LIVE / LESETEST · Echte Daten, keine Fernsteuerung'
+            ? (BlitzBuildConfig.liveControlsEnabled
+                ? 'LIVE / STEUERUNG · echte OCPP-Befehle nach Bestätigung'
+                : 'LIVE / LESETEST · Echte Daten, keine Fernsteuerung')
             : 'Demo aktiv · Reale Daten nur nach geschützter Anmeldung',
             style: TextStyle(fontSize: 10,
               color: BlitzStyle.muted(context))),

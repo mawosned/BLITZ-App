@@ -7,13 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       app_mode:
-        description: 'Build mode (demo for colleagues, live-readonly for owner)'
+        description: 'demo, live-readonly, live-control (owner pilot ONLY)'
         required: true
         type: choice
         default: demo
         options:
           - demo
           - live-readonly
+          - live-control
 
 permissions:
   contents: read
@@ -180,14 +181,21 @@ jobs:
           case "$BLITZ_APP_MODE" in
             demo)
               DEMO_ONLY=true
+              CONTROLS_ENABLED=false
               echo "BLITZ TestFlight: demo-only (no network/hardware controls)"
               ;;
             live-readonly)
               DEMO_ONLY=false
+              CONTROLS_ENABLED=false
               echo "BLITZ TestFlight: live READ-ONLY operator test; login required"
               ;;
+            live-control)
+              DEMO_ONLY=false
+              CONTROLS_ENABLED=true
+              echo "BLITZ TestFlight: LIVE CONTROL PILOT. Authentication + backend allowlist + explicit confirmations required."
+              ;;
             *)
-              echo "::error title=Unknown build mode::Only demo or live-readonly allowed"
+              echo "::error title=Unknown build mode::Only demo, live-readonly or live-control allowed"
               exit 1
               ;;
           esac
@@ -195,7 +203,7 @@ jobs:
             --build-name=0.1.0 \
             --build-number=${{ github.run_number }} \
             --dart-define=BLITZ_DEMO_ONLY="$DEMO_ONLY" \
-            --dart-define=BLITZ_LIVE_CONTROLS_ENABLED=false \
+            --dart-define=BLITZ_LIVE_CONTROLS_ENABLED="$CONTROLS_ENABLED" \
             --export-options-plist=ios/ExportOptions.plist
       - name: Upload signed IPA to App Store Connect
         shell: bash

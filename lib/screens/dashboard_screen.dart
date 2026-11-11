@@ -27,8 +27,35 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   Future<void> runLiveCommand() async {
     final store = widget.store;
+    if (!store.liveMode || !BlitzBuildConfig.liveControlsEnabled) return;
+    // Explicit confirmation for every remote physical action.
+    final cpId = store.activeChargerId;
+    final stop = store.liveTransactionOpen;
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(stop ? 'Echten Ladevorgang stoppen?' :
+          'Echten Ladevorgang starten?'),
+        content: Text('Wallbox: $cpId\nModus: LIVE / TEST\n\n' +
+          (stop ? 'OCPP-RemoteStop wird angefordert.' :
+                  'OCPP-RemoteStart wird angefordert.') +
+          ' Die OCPP-Antwort bestätigt noch keinen Stromfluss. '
+          'Bitte die Wallbox und das Fahrzeug beobachten.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true),
+            child: Text(stop ? 'Wirklich stoppen' : 'Wirklich starten')),
+        ],
+      ),
+    );
+    if (approved != true || !mounted || !store.liveMode ||
+        store.liveError != null || store.activeChargerId != cpId ||
+        store.liveTransactionOpen != stop) {
+      return;
+    }
     try {
-      await store.commandLive(stop: store.liveTransactionOpen);
+      await store.commandLive(stop: stop);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -182,7 +209,13 @@ class _DashboardScreenState extends State<DashboardScreen>
             SizedBox(width: double.infinity,
               child: BButton(
                 label: store.liveMode
-                  ? 'Ladesteuerung im Lesetest gesperrt'
+                  ? (!BlitzBuildConfig.liveControlsEnabled
+                      ? 'Ladesteuerung im Lesetest gesperrt'
+                      : store.liveCommandBusy
+                        ? 'Warte auf OCPP-Rückmeldung…'
+                        : store.liveTransactionOpen
+                          ? 'Laden stoppen (LIVE)'
+                          : 'Laden starten (LIVE)')
                   : (store.charging ? 'Laden stoppen' : 'Laden starten'),
                 icon: (store.liveMode ? store.liveTransactionOpen : store.charging)
                     ? Icons.stop : Icons.play_arrow,
@@ -204,8 +237,10 @@ class _DashboardScreenState extends State<DashboardScreen>
           ]),
         ),
         const SizedBox(height: 14),
-        if (store.liveMode) const BNotice(
-          'LIVE / NUR LESEN: Echte Verbindungs- und Messdaten werden angezeigt. Fernstart, Fernstopp und Ladestromregelung sind deaktiviert.'),
+        if (store.liveMode)
+          BNotice(BlitzBuildConfig.liveControlsEnabled
+            ? 'LIVE / STEUERUNG: Start und Stop sind echte OCPP-Befehle. Vor Ausführung wird nachgefragt. Stromregelung folgt nach separater Absicherung.'
+            : 'LIVE / NUR LESEN: Echte Verbindungs- und Messdaten werden angezeigt. Fernstart, Fernstopp und Ladestromregelung sind deaktiviert.'),
         if (!store.liveMode) ...[
         BCard(child: Column(children: [
           Row(children: [
@@ -288,7 +323,9 @@ class _DashboardScreenState extends State<DashboardScreen>
         ],
         BNotice(store.liveMode
           ? (store.liveError == null
-              ? 'LIVE: Echte Lumina. Start/Stop direkt über die angemeldete Testsession. Stromregelung bleibt gesperrt. Eine offene OCPP-Transaktion ist kein Nachweis von Stromfluss.'
+              ? (BlitzBuildConfig.liveControlsEnabled
+                ? 'LIVE: OCPP Start/Stop nur für freigegebene Wallboxen. Stromregelung gesperrt. Eine offene Transaktion beweist keinen Stromfluss.'
+                : 'LIVE: Echte Lumina, nur Lesemodus. Eine offene OCPP-Transaktion ist kein Nachweis von Stromfluss.')
               : 'Verbindung gestört: ${store.liveError}. Angezeigte Serverdaten können veraltet sein.')
           : 'Simulierte Wallbox-Daten – keine Verbindung zu echter Hardware.'),
       ],
