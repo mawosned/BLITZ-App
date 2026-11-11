@@ -51,7 +51,9 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
     if (approved != true || !mounted || !store.liveMode ||
         store.liveError != null || store.activeChargerId != cpId ||
-        store.liveTransactionOpen != stop) return;
+        store.liveTransactionOpen != stop) {
+      return;
+    }
     try {
       await store.commandLive(stop: stop);
     } catch (e) {
