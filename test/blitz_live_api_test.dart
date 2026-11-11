@@ -45,8 +45,7 @@ void main() {
     api.dispose();
   });
 
-  test('read-only TestFlight variant rejects all physical commands', () async {
-    expect(BlitzBuildConfig.liveControlsEnabled, false);
+  test('physical remote commands depend on the signed build capability', () async {
     final requests = <http.Request>[];
     final client = MockClient((request) async {
       requests.add(request);
@@ -63,12 +62,24 @@ void main() {
     });
     final api = BlitzLiveApi(client: client);
     await expectLater(api.command('WAL-TEST-001', false), throwsStateError);
-    expect(requests, isEmpty);
+    expect(requests, isEmpty); // Authentication is mandatory in both modes.
     await api.login('operator-password');
-    await expectLater(api.command('WAL-TEST-001', false), throwsStateError);
-    await expectLater(api.command('WAL-TEST-001', true), throwsStateError);
-    expect(requests.length, 1); // Only the login request was transmitted.
-    expect(requests.every((req) => !req.url.path.contains('remote-')), true);
+    if (BlitzBuildConfig.liveControlsEnabled && !BlitzBuildConfig.demoOnly) {
+      final start = await api.command('WAL-TEST-001', false);
+      final stop = await api.command('WAL-TEST-001', true);
+      expect(start['confirmed'], false);
+      expect(stop['confirmed'], false);
+      expect(requests.length, 3);
+      expect(requests[1].url.path, contains('remote-start'));
+      expect(requests[2].url.path, contains('remote-stop'));
+      expect(requests[1].headers['Authorization'], 'Bearer operator-test');
+      expect(requests[2].headers['Authorization'], 'Bearer operator-test');
+      expect(requests.every((req) => !req.headers.containsKey('X-API-Key')), true);
+    } else {
+      await expectLater(api.command('WAL-TEST-001', false), throwsStateError);
+      await expectLater(api.command('WAL-TEST-001', true), throwsStateError);
+      expect(requests.length, 1); // Only login request.
+    }
     api.disconnect();
     await expectLater(api.command('WAL-TEST-001', true), throwsStateError);
     api.dispose();
