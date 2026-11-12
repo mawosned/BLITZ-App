@@ -181,6 +181,11 @@ class BlitzDemoStore extends ChangeNotifier {
   bool liveTransactionOpen = false;
   bool liveCommandBusy = false;
   String? liveCommandMessage;
+  bool liveCurrentBusy = false;
+  int liveSelectedAmps = 16;
+  int? liveRequestedAmps;
+  double? liveMeasuredAmps;
+  String? liveCurrentMessage;
   String? liveError;
   double? livePowerKw;
   DateTime? liveFetchedAt;
@@ -292,6 +297,48 @@ class BlitzDemoStore extends ChangeNotifier {
     }
   }
 
+  void previewLiveCurrent(double amps) {
+    if (!liveMode || !BlitzBuildConfig.liveControlsEnabled) return;
+    final next = amps.round().clamp(6, active.maxAmps.clamp(6, 16));
+    if (next != liveSelectedAmps) {
+      liveSelectedAmps = next;
+      notifyListeners();
+    }
+  }
+
+  Future<void> requestLiveCurrent(int amps) async {
+    if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.liveControlsEnabled) {
+      throw StateError('Die Live-Stromregelung ist in diesem Build deaktiviert.');
+    }
+    if (!liveMode || liveCurrentBusy || liveCommandBusy) return;
+    if (liveError != null || !active.online || !liveTransactionOpen) {
+      throw StateError('Stromregelung nur bei verbundenem Ladepunkt und aktiver Transaktion möglich.');
+    }
+    final cpId = activeChargerId;
+    liveCurrentBusy = true;
+    liveCurrentMessage = 'OCPP SetChargingProfile: $amps A angefordert…';
+    notifyListeners();
+    try {
+      final reply = await liveApi.setCurrentLimit(cpId, amps);
+      final result = reply['status']?.toString() ?? 'Unbekannt';
+      if (result != 'Accepted') {
+        liveCurrentMessage = 'Stromregelung vom Ladepunkt abgelehnt: $result';
+        return;
+      }
+      liveRequestedAmps = amps;
+      liveSelectedAmps = amps;
+      liveCurrentMessage =
+        '$amps A von OCPP angenommen. Tatsächlichen Strom an Wallbox bzw. Fahrzeug prüfen.';
+      await refreshLive();
+    } catch (e) {
+      liveCurrentMessage = e.toString().replaceFirst('Bad state: ', '');
+      rethrow;
+    } finally {
+      liveCurrentBusy = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> connectLive(String password) async {
     // A per-device operator login is required; the binary itself grants no access.
     if (BlitzBuildConfig.demoOnly) {
@@ -388,9 +435,14 @@ class BlitzDemoStore extends ChangeNotifier {
           active.ocppStatus = connectorStatus;
         }
         livePowerKw = null;
+        liveMeasuredAmps = null;
         final readings = (raw['last_meter_readings'] as List<dynamic>? ?? []);
         for (final item in readings) {
           final sample = item as Map<String, dynamic>;
+          if (sample['measurand'] == 'Current.Import' &&
+              sample['unit']?.toString() == 'A' && liveMeasuredAmps == null) {
+            liveMeasuredAmps = double.tryParse(sample['value']?.toString() ?? '');
+          }
           if (sample['measurand'] != 'Power.Active.Import') continue;
           final value = double.tryParse(sample['value']?.toString() ?? '');
           if (value == null) continue;
@@ -404,6 +456,7 @@ class BlitzDemoStore extends ChangeNotifier {
     } catch (e) {
       liveError = e.toString().replaceFirst('Bad state: ', '');
       livePowerKw = null;
+      liveMeasuredAmps = null;
       liveTransactionOpen = false;
       for (final c in liveChargers) { c.online = false; }
       if (!liveMode) rethrow;
@@ -422,6 +475,11 @@ class BlitzDemoStore extends ChangeNotifier {
     liveCommandBusy = false;
     liveError = null;
     livePowerKw = null;
+    liveMeasuredAmps = null;
+    liveRequestedAmps = null;
+    liveSelectedAmps = 16;
+    liveCurrentMessage = null;
+    liveCurrentBusy = false;
     liveTransactionOpen = false;
     liveChargers = [];
     liveSessions = [];
