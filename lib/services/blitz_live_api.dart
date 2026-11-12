@@ -47,6 +47,30 @@ class BlitzLiveApi {
     return data;
   }
 
+  /// Operator-scoped OCPP SetChargingProfile while a transaction is open.
+  Future<Map<String, dynamic>> setCurrentLimit(String chargePointId, int amps) async {
+    if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.liveControlsEnabled) {
+      throw StateError('Dieser Build unterstützt keine Live-Steuerung.');
+    }
+    if (amps < 6 || amps > 16) {
+      throw RangeError.range(amps, 6, 16, 'amps');
+    }
+    final token = _token;
+    if (token == null) throw StateError('Bitte am Testserver anmelden.');
+    final uri = Uri.parse('$baseUrl/app/v1/chargers/'
+      '${Uri.encodeComponent(chargePointId)}/current-limit');
+    final response = await _client.post(uri,
+      headers: {'Authorization': 'Bearer $token',
+        'Content-Type': 'application/json'},
+      body: jsonEncode({'current_a': amps}),
+    ).timeout(const Duration(seconds: 38));
+    if (response.statusCode != 200) {
+      if (response.statusCode == 401) _token = null;
+      throw StateError(_error(response));
+    }
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
   Future<dynamic> get(String path) async {
     final token = _token;
     if (token == null) throw StateError('Bitte zuerst am Testserver anmelden.');
@@ -63,7 +87,8 @@ class BlitzLiveApi {
   String _error(http.Response response) {
     if (response.statusCode == 401) return 'Anmeldung ungültig oder abgelaufen.';
     if (response.statusCode == 429) return 'Zu viele Anmeldeversuche. Später erneut versuchen.';
-    if (response.statusCode == 503) return 'Fernsteuerung auf dem Testserver noch nicht freigeschaltet.';
+    if (response.statusCode == 503) return 'Serversteuerung oder geprüfte Stromgrenze ist noch nicht konfiguriert.';
+    if (response.statusCode == 422) return 'Gewünschter Ladestrom überschreitet die erlaubte Stromgrenze oder ist ungültig.';
     if (response.statusCode == 403) return 'Keine Steuerungsberechtigung für diese Wallbox.';
     if (response.statusCode == 409) return 'Befehl aktuell nicht möglich – Status der Wallbox prüfen.';
     if (response.statusCode == 502) return 'Keine gültige OCPP-Antwort der Wallbox.';
