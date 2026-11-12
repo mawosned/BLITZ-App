@@ -241,7 +241,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         const SizedBox(height: 14),
         if (store.liveMode)
           BNotice(BlitzBuildConfig.liveControlsEnabled
-            ? 'LIVE / STEUERUNG: OCPP Start, Stop und Ladestromregelung (6–16 A bei laufender Transaktion) sind verfügbar.'
+            ? 'LIVE: OCPP Start/Stop und Ladestrom (6–16 A) für laufende oder zukünftige Ladevorgänge.'
             : 'LIVE / NUR LESEN: Echte Verbindungs- und Messdaten werden angezeigt. Fernstart, Fernstopp und Ladestromregelung sind deaktiviert.'),
         if (!store.liveMode || BlitzBuildConfig.liveControlsEnabled) ...[
         BCard(child: Column(children: [
@@ -278,12 +278,12 @@ class _DashboardScreenState extends State<DashboardScreen>
               value: (store.liveMode ? store.liveSelectedAmps : store.currentAmps)
                 .clamp(6, current.maxAmps).toDouble(),
               onChanged: store.liveMode
-                ? (store.liveTransactionOpen && current.online &&
-                    !store.liveCurrentBusy && !store.liveCommandBusy &&
-                    store.liveError == null ? store.previewLiveCurrent : null)
+                ? (current.online && !store.liveCurrentBusy &&
+                    !store.liveCommandBusy && store.liveError == null
+                    ? store.previewLiveCurrent : null)
                 : store.setCurrent,
-              onChangeEnd: store.liveMode && store.liveTransactionOpen &&
-                current.online && !store.liveCurrentBusy
+              onChangeEnd: store.liveMode && current.online &&
+                !store.liveCurrentBusy && store.liveError == null
                 ? (amps) async {
                     try {
                       await store.requestLiveCurrent(amps.round());
@@ -320,8 +320,8 @@ class _DashboardScreenState extends State<DashboardScreen>
             const SizedBox(height: 10),
             Align(alignment: Alignment.centerLeft, child: Text(
               store.liveTransactionOpen
-                ? 'Änderung beim Loslassen an OCPP senden'
-                : 'Ladestromregelung bei laufender Transaktion verfügbar',
+                ? 'Beim Loslassen: Stromgrenze für laufenden Ladevorgang setzen'
+                : 'Beim Loslassen: Standardstrom für nächsten Ladevorgang setzen',
               style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context)))),
             if (store.liveMeasuredAmps != null)
               Align(alignment: Alignment.centerLeft, child: Text(
@@ -362,7 +362,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         BNotice(store.liveMode
           ? (store.liveError == null
               ? (BlitzBuildConfig.liveControlsEnabled
-                ? 'LIVE: OCPP Start/Stop + Strombegrenzung während der Ladung. *Sollstrom ist nur ein quittierter OCPP-Wert, keine Messung.'
+                ? 'LIVE: OCPP Start/Stop + Strombegrenzung während und vor der Ladung. *Sollstrom ist ein quittierter OCPP-Wert, keine Messung.'
                 : 'LIVE: Echte Lumina, nur Lesemodus. Eine offene OCPP-Transaktion ist kein Nachweis von Stromfluss.')
               : 'Verbindung gestört: ${store.liveError}. Angezeigte Serverdaten können veraltet sein.')
           : 'Simulierte Wallbox-Daten – keine Verbindung zu echter Hardware.'),
