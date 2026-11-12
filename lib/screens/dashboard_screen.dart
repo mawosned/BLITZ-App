@@ -176,7 +176,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                 Container(width: 1, height: 53, color: BlitzStyle.line(context)),
                 Expanded(child: Padding(padding: const EdgeInsets.all(12),
                   child: StatLabel('Sollstrom',
-                    store.liveMode ? '—' : store.currentAmps.toString() + ' A'))),
+                    store.liveMode
+                      ? (store.liveRequestedAmps == null ? '—' : '${store.liveRequestedAmps} A*')
+                      : store.currentAmps.toString() + ' A'))),
               ]),
             ),
             const SizedBox(height: 11),
@@ -239,9 +241,9 @@ class _DashboardScreenState extends State<DashboardScreen>
         const SizedBox(height: 14),
         if (store.liveMode)
           BNotice(BlitzBuildConfig.liveControlsEnabled
-            ? 'LIVE / STEUERUNG: Start und Stop sind echte OCPP-Befehle. Vor Ausführung wird nachgefragt. Stromregelung folgt nach separater Absicherung.'
+            ? 'LIVE / STEUERUNG: OCPP Start, Stop und Ladestromregelung (6–16 A bei laufender Transaktion) sind verfügbar.'
             : 'LIVE / NUR LESEN: Echte Verbindungs- und Messdaten werden angezeigt. Fernstart, Fernstopp und Ladestromregelung sind deaktiviert.'),
-        if (!store.liveMode) ...[
+        if (!store.liveMode || BlitzBuildConfig.liveControlsEnabled) ...[
         BCard(child: Column(children: [
           Row(children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -250,13 +252,17 @@ class _DashboardScreenState extends State<DashboardScreen>
               Text('6 A – ' + current.maxAmps.toString() + ' A',
                 style: TextStyle(color: BlitzStyle.muted(context), fontSize: 10)),
             ])),
-            Text(store.currentAmps.toString(), style: const TextStyle(
+            Text((store.liveMode ? store.liveSelectedAmps : store.currentAmps).toString(), style: const TextStyle(
               fontSize: 26, fontWeight: FontWeight.w800)),
             const SizedBox(width: 4),
             const Text('A', style: TextStyle(fontSize: 11)),
           ]),
           Align(alignment: Alignment.centerRight,
-            child: Text(store.currentAmps.toString() + ' A eingestellt · keine OCPP-Bestätigung (Demo)',
+            child: Text(store.liveMode
+                ? (store.liveRequestedAmps == null
+                    ? 'Live: Stromwert auswählen und Slider loslassen'
+                    : '${store.liveRequestedAmps} A von OCPP angenommen, nicht gemessen')
+                : '${store.currentAmps} A eingestellt · keine OCPP-Bestätigung (Demo)',
               style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context)))),
           const SizedBox(height: 8),
           SliderTheme(data: SliderTheme.of(context).copyWith(
@@ -269,8 +275,26 @@ class _DashboardScreenState extends State<DashboardScreen>
             child: Slider(
               min: 6, max: current.maxAmps.toDouble(),
               divisions: current.maxAmps - 6,
-              value: store.currentAmps.clamp(6, current.maxAmps).toDouble(),
-              onChanged: store.liveMode ? null : store.setCurrent,
+              value: (store.liveMode ? store.liveSelectedAmps : store.currentAmps)
+                .clamp(6, current.maxAmps).toDouble(),
+              onChanged: store.liveMode
+                ? (store.liveTransactionOpen && current.online &&
+                    !store.liveCurrentBusy && !store.liveCommandBusy &&
+                    store.liveError == null ? store.previewLiveCurrent : null)
+                : store.setCurrent,
+              onChangeEnd: store.liveMode && store.liveTransactionOpen &&
+                current.online && !store.liveCurrentBusy
+                ? (amps) async {
+                    try {
+                      await store.requestLiveCurrent(amps.round());
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(e.toString().replaceFirst('Bad state: ', ''))));
+                      }
+                    }
+                  }
+                : null,
             )),
           // A Flutter Slider includes horizontal track padding. The 10 A
           // tick must be at 40% of a 6..16 A track, NOT at the center (11 A).
@@ -292,6 +316,20 @@ class _DashboardScreenState extends State<DashboardScreen>
                 style: const TextStyle(fontSize: 9, color: BlitzStyle.mint))),
             ]));
           }),
+          if (store.liveMode) ...[
+            const SizedBox(height: 10),
+            Align(alignment: Alignment.centerLeft, child: Text(
+              store.liveTransactionOpen
+                ? 'Änderung beim Loslassen an OCPP senden'
+                : 'Ladestromregelung bei laufender Transaktion verfügbar',
+              style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context)))),
+            if (store.liveMeasuredAmps != null)
+              Align(alignment: Alignment.centerLeft, child: Text(
+                'Gemessener Strom: ${store.liveMeasuredAmps!.toStringAsFixed(1).replaceAll('.', ',')} A',
+                style: TextStyle(fontSize: 10, color: BlitzStyle.mint))),
+            if (store.liveCurrentMessage != null)
+              BNotice(store.liveCurrentMessage!),
+          ],
         ])),
         ],
         if (activeSchedules.isNotEmpty) ...[
@@ -324,7 +362,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         BNotice(store.liveMode
           ? (store.liveError == null
               ? (BlitzBuildConfig.liveControlsEnabled
-                ? 'LIVE: OCPP Start/Stop nur für freigegebene Wallboxen. Stromregelung gesperrt. Eine offene Transaktion beweist keinen Stromfluss.'
+                ? 'LIVE: OCPP Start/Stop + Strombegrenzung während der Ladung. *Sollstrom ist nur ein quittierter OCPP-Wert, keine Messung.'
                 : 'LIVE: Echte Lumina, nur Lesemodus. Eine offene OCPP-Transaktion ist kein Nachweis von Stromfluss.')
               : 'Verbindung gestört: ${store.liveError}. Angezeigte Serverdaten können veraltet sein.')
           : 'Simulierte Wallbox-Daten – keine Verbindung zu echter Hardware.'),
