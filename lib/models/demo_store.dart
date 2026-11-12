@@ -311,15 +311,20 @@ class BlitzDemoStore extends ChangeNotifier {
       throw StateError('Die Live-Stromregelung ist in diesem Build deaktiviert.');
     }
     if (!liveMode || liveCurrentBusy || liveCommandBusy) return;
-    if (liveError != null || !active.online || !liveTransactionOpen) {
-      throw StateError('Stromregelung nur bei verbundenem Ladepunkt und aktiver Transaktion möglich.');
+    if (liveError != null || !active.online) {
+      throw StateError('Stromregelung nur bei verbundenem Ladepunkt möglich.');
     }
     final cpId = activeChargerId;
+    final duringTransaction = liveTransactionOpen;
     liveCurrentBusy = true;
     liveCurrentMessage = 'OCPP SetChargingProfile: $amps A angefordert…';
     notifyListeners();
     try {
-      final reply = await liveApi.setCurrentLimit(cpId, amps);
+      final reply = duringTransaction
+        ? await liveApi.setCurrentLimit(cpId, amps)
+        : await liveApi.operatorMutation(
+            '/chargers/${Uri.encodeComponent(cpId)}/ops/default-current',
+            {'current_a': amps}) as Map<String, dynamic>;
       final result = reply['status']?.toString() ?? 'Unbekannt';
       if (result != 'Accepted') {
         liveCurrentMessage = 'Stromregelung vom Ladepunkt abgelehnt: $result';
@@ -327,8 +332,9 @@ class BlitzDemoStore extends ChangeNotifier {
       }
       liveRequestedAmps = amps;
       liveSelectedAmps = amps;
-      liveCurrentMessage =
-        '$amps A von OCPP angenommen. Tatsächlichen Strom an Wallbox bzw. Fahrzeug prüfen.';
+      liveCurrentMessage = duringTransaction
+        ? '$amps A von OCPP für laufende Ladung angenommen; Ist-Wert prüfen.'
+        : '$amps A als OCPP-Standard für kommende Ladevorgänge angenommen.';
       await refreshLive();
     } catch (e) {
       liveCurrentMessage = e.toString().replaceFirst('Bad state: ', '');
