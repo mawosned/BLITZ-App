@@ -85,4 +85,76 @@ void main() {
     api.dispose();
   });
 
+  test('live 10 A and 16 A use authenticated current-limit endpoint', () async {
+    final requests = <http.Request>[];
+    final api = BlitzLiveApi(client: MockClient((request) async {
+      requests.add(request);
+      if (request.url.path.endsWith('/login')) {
+        return http.Response(jsonEncode({
+          'access_token': 'operator-test', 'mode': 'read-only',
+        }), 200);
+      }
+      if (request.url.path.endsWith('/current-limit')) {
+        return http.Response(jsonEncode({
+          'command': 'SetChargingProfile',
+          'status': 'Accepted', 'confirmed': false,
+          'requested_current_a':
+            (jsonDecode(request.body) as Map<String, dynamic>)['current_a'],
+          'safe_max_current_a': 16,
+        }), 200);
+      }
+      return http.Response('not found', 404);
+    }));
+    await api.login('operator-password');
+    if (BlitzBuildConfig.liveControlsEnabled && !BlitzBuildConfig.demoOnly) {
+      final lower = await api.setCurrentLimit('WAL-TEST-001', 10);
+      final upper = await api.setCurrentLimit('WAL-TEST-001', 16);
+      expect(lower['requested_current_a'], 10);
+      expect(upper['requested_current_a'], 16);
+      expect(lower['confirmed'], false);
+      expect(requests.length, 3);
+      expect(requests[1].url.path, '/app/v1/chargers/WAL-TEST-001/current-limit');
+      expect(requests[1].headers['Authorization'], 'Bearer operator-test');
+      expect((jsonDecode(requests[1].body) as Map)['current_a'], 10);
+      expect((jsonDecode(requests[2].body) as Map)['current_a'], 16);
+      expect(requests.every((r) => !r.headers.containsKey('X-API-Key')), true);
+      await expectLater(api.setCurrentLimit('WAL-TEST-001', 17), throwsRangeError);
+    } else {
+      await expectLater(api.setCurrentLimit('WAL-TEST-001', 10), throwsStateError);
+      expect(requests.length, 1);
+    }
+    api.dispose();
+  });
+
+  test('RFID user creation and access changes require live control build', () async {
+    final requests = <http.Request>[];
+    final api = BlitzLiveApi(client: MockClient((request) async {
+      requests.add(request);
+      if (request.url.path.endsWith('/login')) {
+        return http.Response(jsonEncode({
+          'access_token': 'operator-test', 'mode': 'read-only',
+        }), 200);
+      }
+      return http.Response(jsonEncode({'ok': true}), 201);
+    }));
+    await api.login('operator-password');
+    if (BlitzBuildConfig.liveControlsEnabled && !BlitzBuildConfig.demoOnly) {
+      await api.operatorMutation('/users', {'display_name': 'Testnutzer'});
+      await api.operatorMutation(
+        '/chargers/WAL-TEST-001/rfid/7/access',
+        {'enabled': false}, patch: true);
+      expect(requests.length, 3);
+      expect(requests[1].method, 'POST');
+      expect(requests[2].method, 'PATCH');
+      expect(requests[1].headers['Authorization'], 'Bearer operator-test');
+      expect(requests.every((r) => !r.headers.containsKey('X-API-Key')), true);
+    } else {
+      await expectLater(
+        api.operatorMutation('/users', {'display_name': 'Testnutzer'}),
+        throwsStateError);
+      expect(requests.length, 1);
+    }
+    api.dispose();
+  });
+
 }

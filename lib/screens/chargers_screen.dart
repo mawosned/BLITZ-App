@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import '../models/demo_store.dart';
 import '../services/rfid_exports.dart';
 import '../ui/brand.dart';
+import '../ui/live_rfid_panel.dart';
+import '../ui/live_ocpp_tools.dart';
+import '../config/build_config.dart';
 
 class ChargersScreen extends StatefulWidget {
   const ChargersScreen({super.key, required this.store, required this.onAdd});
@@ -308,7 +311,9 @@ class _ChargersScreenState extends State<ChargersScreen> {
     children: [
       const BHeading('Wallboxen', subtitle: 'Echte Geräte vom Walectra-Testserver'),
       const SizedBox(height: 13),
-      const BNotice('LIVE / LESEMODUS: Es sind nur Statusdaten sichtbar. RFID-Änderungen, Eigentumsübertragung und Gerätekonfiguration bleiben gesperrt.'),
+      BNotice(BlitzBuildConfig.liveControlsEnabled
+        ? 'LIVE: Status, Ladevorgänge und RFID-Berechtigungen kommen direkt vom Backend.'
+        : 'LIVE / LESEMODUS: Es sind nur Statusdaten sichtbar. RFID-Änderungen und Gerätekonfiguration bleiben gesperrt.'),
       const SizedBox(height: 12),
       for (final box in widget.store.visibleChargers) ...[
         BCard(glow: box.id == widget.store.activeChargerId,
@@ -332,6 +337,20 @@ class _ChargersScreenState extends State<ChargersScreen> {
               compact: true)),
           ])),
         const SizedBox(height: 10),
+      ],
+      if (widget.store.visibleChargers.isNotEmpty) ...[
+        const SizedBox(height: 13),
+        LiveRfidPanel(
+          key: ValueKey('rfid-live-${widget.store.activeChargerId}'),
+          store: widget.store,
+          chargePointId: widget.store.activeChargerId,
+        ),
+        const SizedBox(height: 13),
+        LiveOcppTools(
+          key: ValueKey('ocpp-live-${widget.store.activeChargerId}'),
+          store: widget.store,
+          chargePointId: widget.store.activeChargerId,
+        ),
       ],
     ],
   );
