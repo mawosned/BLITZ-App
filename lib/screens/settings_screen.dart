@@ -41,7 +41,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(BlitzBuildConfig.liveControlsEnabled
               ? 'Operator-Test: Anmeldung mit dem separaten BLITZ-Testpasswort. '
-                'Danach können Start und Stop echte OCPP-Kommandos auslösen. '
+                'Danach stehen Start/Stop, Ampere-Regelung und RFID bereit. '
                 'Nur deine eigene freigegebene Wallbox verwenden, '
                 'niemals den OCPP-Adminschlüssel eingeben.'
               : 'Nur Lesemodus. Anmeldung mit dem separaten BLITZ-Testpasswort, '
@@ -66,7 +66,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text(BlitzBuildConfig.liveControlsEnabled
-            ? 'Walectra-Testserver verbunden · Start/Stop nur mit Berechtigung.'
+            ? 'Walectra-Testserver verbunden · OCPP-Steuerung und RFID aktiv.'
             : 'Walectra-Staging verbunden – echte Daten, nur Lesen.')));
       }
     } catch (e) {
@@ -172,7 +172,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 6),
           Text(widget.store.liveMode
             ? (BlitzBuildConfig.liveControlsEnabled
-                ? 'LIVE / STEUERUNG · echte OCPP-Befehle nach Bestätigung'
+                ? 'LIVE / STEUERUNG · Start/Stop, Ladestrom, RFID und Diagnose'
                 : 'LIVE / LESETEST · Echte Daten, keine Fernsteuerung')
             : 'Demo aktiv · Reale Daten nur nach geschützter Anmeldung',
             style: TextStyle(fontSize: 10,
