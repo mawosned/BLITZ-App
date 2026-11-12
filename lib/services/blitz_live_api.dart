@@ -84,6 +84,28 @@ class BlitzLiveApi {
     return jsonDecode(response.body);
   }
 
+  /// Operator-authenticated app mutations; backend validates tenant/CP again.
+  Future<dynamic> operatorMutation(String path,
+      Map<String, dynamic> body, {bool patch = false}) async {
+    if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.liveControlsEnabled) {
+      throw StateError('Im Demo-/Lesemodus nicht verfügbar.');
+    }
+    final token = _token;
+    if (token == null) throw StateError('Bitte am Testserver anmelden.');
+    final uri = Uri.parse('$baseUrl/app/v1$path');
+    final headers = {'Authorization': 'Bearer $token',
+      'Content-Type': 'application/json'};
+    final response = await (patch
+      ? _client.patch(uri, headers: headers, body: jsonEncode(body))
+      : _client.post(uri, headers: headers, body: jsonEncode(body))
+    ).timeout(const Duration(seconds: 25));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (response.statusCode == 401) _token = null;
+      throw StateError(_error(response));
+    }
+    return jsonDecode(response.body);
+  }
+
   String _error(http.Response response) {
     if (response.statusCode == 401) return 'Anmeldung ungültig oder abgelaufen.';
     if (response.statusCode == 429) return 'Zu viele Anmeldeversuche. Später erneut versuchen.';
