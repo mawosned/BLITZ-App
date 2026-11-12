@@ -3,6 +3,7 @@ import '../models/demo_store.dart';
 import '../services/rfid_exports.dart';
 import '../ui/brand.dart';
 import '../ui/live_rfid_panel.dart';
+import '../ui/live_ocpp_tools.dart';
 import '../config/build_config.dart';
 
 class ChargersScreen extends StatefulWidget {
@@ -341,6 +342,12 @@ class _ChargersScreenState extends State<ChargersScreen> {
         const SizedBox(height: 13),
         LiveRfidPanel(
           key: ValueKey('rfid-live-${widget.store.activeChargerId}'),
+          store: widget.store,
+          chargePointId: widget.store.activeChargerId,
+        ),
+        const SizedBox(height: 13),
+        LiveOcppTools(
+          key: ValueKey('ocpp-live-${widget.store.activeChargerId}'),
           store: widget.store,
           chargePointId: widget.store.activeChargerId,
         ),
