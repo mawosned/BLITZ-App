@@ -22,7 +22,7 @@ class BlitzCharger {
   String lastSeen;
 }
 
-enum ChargerDisplayState { ready, charging, paused, offline, fault, preparing, unknown }
+enum ChargerDisplayState { ready, charging, paused, offline, unavailable, fault, preparing, connected }
 
 class BlitzRfid {
   BlitzRfid({required this.id, required this.uid, required this.name,
@@ -203,18 +203,19 @@ class BlitzDemoStore extends ChangeNotifier {
       return device.id == activeChargerId && charging
           ? ChargerDisplayState.charging : ChargerDisplayState.ready;
     }
-    // A live OCPP connection alone cannot prove the charger is ready.
+    // The OCPP WebSocket tells us the charger is connected, not necessarily
+    // ready to charge. Show ONLINE if the backend has no connector status.
     switch (device.ocppStatus?.toLowerCase().trim()) {
       case 'available': return ChargerDisplayState.ready;
       case 'charging': return ChargerDisplayState.charging;
       case 'suspendedev':
       case 'suspendedevse': return ChargerDisplayState.paused;
       case 'faulted': return ChargerDisplayState.fault;
-      case 'unavailable': return ChargerDisplayState.offline;
+      case 'unavailable': return ChargerDisplayState.unavailable;
       case 'preparing':
       case 'finishing':
       case 'reserved': return ChargerDisplayState.preparing;
-      default: return ChargerDisplayState.unknown;
+      default: return ChargerDisplayState.connected;
     }
   }
 
@@ -224,9 +225,10 @@ class BlitzDemoStore extends ChangeNotifier {
       case ChargerDisplayState.charging: return 'LÄDT';
       case ChargerDisplayState.paused: return 'PAUSIERT';
       case ChargerDisplayState.offline: return 'OFFLINE';
+      case ChargerDisplayState.unavailable: return 'NICHT VERFÜGBAR';
       case ChargerDisplayState.fault: return 'FEHLER';
       case ChargerDisplayState.preparing: return 'VORBEREITUNG';
-      case ChargerDisplayState.unknown: return 'STATUS UNBEKANNT';
+      case ChargerDisplayState.connected: return 'ONLINE';
     }
   }
 
