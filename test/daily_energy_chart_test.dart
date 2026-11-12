@@ -52,7 +52,7 @@ void main() {
     await gesture.up();
   });
 
-  test('live charger unknown state is never confused with ready', () {
+  test('online connection fallback never claims charger is ready', () {
     final store = BlitzDemoStore();
     final demo = store.chargers.first;
     expect(store.chargerStatusLabel(demo), 'BEREIT');
@@ -62,13 +62,19 @@ void main() {
     store.liveMode = true;
     final live = BlitzCharger(
       id: 'TEST', name: 'Live', model: 'OCPP', serial: '123', online: true);
-    expect(store.chargerStatusLabel(live), 'STATUS UNBEKANNT');
+    expect(store.chargerStatusLabel(live), 'ONLINE');
+    expect(store.chargerState(live), ChargerDisplayState.connected);
     live.ocppStatus = 'Available';
     expect(store.chargerStatusLabel(live), 'BEREIT');
     live.ocppStatus = 'SuspendedEVSE';
     expect(store.chargerStatusLabel(live), 'PAUSIERT');
     live.ocppStatus = 'Faulted';
     expect(store.chargerStatusLabel(live), 'FEHLER');
+    live.ocppStatus = 'Unavailable';
+    expect(store.chargerStatusLabel(live), 'NICHT VERFÜGBAR');
+    expect(live.online, true);
+    live.ocppStatus = null;
+    expect(store.chargerStatusLabel(live), 'ONLINE');
     live.online = false;
     expect(store.chargerStatusLabel(live), 'OFFLINE');
     store.dispose();
