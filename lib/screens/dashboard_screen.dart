@@ -97,34 +97,29 @@ class _DashboardScreenState extends State<DashboardScreen>
                   for (final c in store.visibleChargers)
                     PopupMenuItem(value: c.id, child: Text(c.name)),
                 ],
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(mainAxisSize: MainAxisSize.min, children: [
-                    Flexible(child: Text(current.name,
-                      maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w800))),
-                    const SizedBox(width: 10),
-                    Icon(Icons.keyboard_arrow_down, size: 16, color: BlitzStyle.muted(context)),
-                  ]),
-                  const SizedBox(height: 4),
-                  Row(children: [
-                    BDot(color: current.online ? BlitzStyle.mint : BlitzStyle.amber, size: 6),
-                    const SizedBox(width: 5),
-                    Flexible(child: Text(current.model + ' · ' +
-                        (current.online
-                          ? (store.liveMode
-                            ? 'OCPP verbunden · ${store.chargerStatusLabel(current)}'
-                            : 'Online (Demo)')
-                          : 'Offline'),
-                      maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 10,
-                        color: BlitzStyle.muted(context)))),
-                  ]),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(child: Text(current.name,
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w800))),
+                  const SizedBox(width: 10),
+                  Icon(Icons.keyboard_arrow_down, size: 16,
+                    color: BlitzStyle.muted(context)),
                 ]),
               )),
-              _statusPill(context, store.liveMode
-                ? (current.online ? '● ONLINE' : '● OFFLINE')
-                : '● ' + store.chargerStatusLabel(current)),
+              _statusPill(context,
+                store.liveMode
+                  ? (!current.online ? 'OFFLINE'
+                    : store.chargerState(current) == ChargerDisplayState.fault
+                      ? 'ERROR' : 'ONLINE')
+                  : store.chargerStatusLabel(current),
+                store.liveMode
+                  ? (!current.online ? BlitzStyle.amber
+                    : store.chargerState(current) == ChargerDisplayState.fault
+                      ? Colors.redAccent : BlitzStyle.mint)
+                  : (store.chargerState(current) == ChargerDisplayState.fault
+                      ? Colors.redAccent : !current.online
+                        ? BlitzStyle.amber : BlitzStyle.mint)),
             ]),
             const SizedBox(height: 20),
             LayoutBuilder(builder: (context, constraints) {
@@ -374,15 +369,20 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  Widget _statusPill(BuildContext context, String label) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-    decoration: BoxDecoration(
-      color: BlitzStyle.panel2(context),
-      border: Border.all(color: BlitzStyle.line(context)),
-      borderRadius: BorderRadius.circular(35)),
-    child: Text(label, style: TextStyle(fontSize: 9, letterSpacing: .8,
-      color: BlitzStyle.muted(context), fontWeight: FontWeight.w800)),
-  );
+  Widget _statusPill(BuildContext context, String label, Color stateColor) =>
+    Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      decoration: BoxDecoration(
+        color: BlitzStyle.panel2(context),
+        border: Border.all(color: BlitzStyle.line(context)),
+        borderRadius: BorderRadius.circular(35)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        BDot(color: stateColor, size: 8),
+        const SizedBox(width: 5),
+        Text(label, style: TextStyle(fontSize: 9, letterSpacing: .8,
+          color: stateColor, fontWeight: FontWeight.w800)),
+      ]),
+    );
 
   Widget _connectionBox(BuildContext context, String title, String status, bool on) =>
     Container(
