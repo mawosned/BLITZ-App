@@ -158,6 +158,51 @@ class _DashboardScreenState extends State<DashboardScreen>
                 )),
               ]);
             }),
+            const SizedBox(height: 14),
+            if (store.liveMode)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+                decoration: BoxDecoration(
+                  color: BlitzStyle.panel2(context),
+                  border: Border.all(color: BlitzStyle.line(context)),
+                  borderRadius: BorderRadius.circular(12)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      const Icon(Icons.electrical_services_outlined,
+                        size: 17, color: BlitzStyle.mint),
+                      const SizedBox(width: 8),
+                      const Expanded(child: Text('Aktive Ladephasen',
+                        style: TextStyle(fontSize: 11,
+                          fontWeight: FontWeight.w700))),
+                      Text(store.liveObservedPhases == null
+                        ? 'UNBEKANNT'
+                        : '${store.liveObservedPhases}-PHASIG',
+                        style: TextStyle(fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: store.liveObservedPhases == null
+                            ? BlitzStyle.muted(context) : BlitzStyle.mint)),
+                    ]),
+                    const SizedBox(height: 7),
+                    Text(store.liveObservedPhases == null
+                      ? (store.liveTransactionOpen
+                          ? 'Noch keine vollständigen Phasenstrom-Messwerte.'
+                          : 'Kein aktiver Ladevorgang – Phasen nicht messbar.')
+                      : 'Aus tatsächlich gemessenen Phasenströmen ermittelt.',
+                      style: TextStyle(fontSize: 9,
+                        color: BlitzStyle.muted(context))),
+                    if (store.livePhaseCurrents.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 12, runSpacing: 4, children: [
+                        for (final phase in ['L1', 'L2', 'L3'])
+                          if (store.livePhaseCurrents.containsKey(phase))
+                            Text('$phase: ${store.livePhaseCurrents[phase]!.toStringAsFixed(1).replaceAll('.', ',')} A',
+                              style: TextStyle(fontSize: 10,
+                                color: BlitzStyle.foreground(context))),
+                      ]),
+                    ],
+                  ]),
+              ),
             const SizedBox(height: 20),
             Container(
               decoration: BoxDecoration(
