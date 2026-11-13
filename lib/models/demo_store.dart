@@ -457,20 +457,13 @@ class BlitzDemoStore extends ChangeNotifier {
             }
           }
         }
-        final readings = (raw['last_meter_readings'] as List<dynamic>? ?? []);
-        for (final item in readings) {
-          final sample = item as Map<String, dynamic>;
-          if (sample['measurand'] == 'Current.Import' &&
-              sample['unit']?.toString() == 'A' && liveMeasuredAmps == null) {
-            liveMeasuredAmps = double.tryParse(sample['value']?.toString() ?? '');
-          }
-          if (livePowerKw != null || sample['measurand'] != 'Power.Active.Import') continue;
-          final value = double.tryParse(sample['value']?.toString() ?? '');
-          if (value == null) continue;
-          final unit = sample['unit']?.toString() ?? '';
-          if (unit == 'W') livePowerKw = value / 1000;
-          if (unit == 'kW') livePowerKw = value;
-          break;
+        // Backend enforces freshness. Do not fall back to old session
+        // samples when no current measurement is available.
+        if (raw['online'] != true) {
+          livePowerKw = null;
+          liveMeasuredAmps = null;
+          liveObservedPhases = null;
+          livePhaseCurrents = {};
         }
       }
       liveError = null;
@@ -499,6 +492,8 @@ class BlitzDemoStore extends ChangeNotifier {
     liveError = null;
     livePowerKw = null;
     liveMeasuredAmps = null;
+    liveObservedPhases = null;
+    livePhaseCurrents = {};
     liveRequestedAmps = null;
     liveSelectedAmps = 16;
     liveCurrentMessage = null;
