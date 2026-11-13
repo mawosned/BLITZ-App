@@ -1,15 +1,75 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../config/build_config.dart';
 
-/// Staging only. Access token is kept in RAM, never localStorage or source.
+/// Staging only. Short-lived access tokens remain in RAM. A renewable,\n/// revocable-by-password-rotation credential persists in preferences.\n/// Browser preferences are not secure hardware storage; do not use this\n/// mechanism for production customer accounts.
 class BlitzLiveApi {
   BlitzLiveApi({http.Client? client}) : _client = client ?? http.Client();
   static const baseUrl = 'https://walectra-ocpp-staging.onrender.com';
   final http.Client _client;
   String? _token;
+  String? _refreshToken;
+  static const _refreshKey = 'blitz_staging_refresh_v1';
 
   bool get connected => _token != null;
+
+  Future<void> _acceptSession(Map<String, dynamic> data) async {
+    if (data['mode'] != 'read-only' || data['access_token'] is! String ||
+        data['refresh_token'] is! String) {
+      throw StateError('Server liefert keine gültige Sitzung.');
+    }
+    _token = data['access_token'] as String;
+    _refreshToken = data['refresh_token'] as String;
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_refreshKey, _refreshToken!);
+  }
+
+  Future<bool> restoreSession() async {
+    final preferences = await SharedPreferences.getInstance();
+    _refreshToken = preferences.getString(_refreshKey);
+    if (_refreshToken == null || _refreshToken!.isEmpty) return false;
+    try {
+      await _renewSession();
+      return true;
+    } catch (_) {
+      // An expired/revoked token is cleared by _renewSession. Transient
+      // network failures leave the stored credential for a future retry.
+      return false;
+    }
+  }
+
+  Future<void> _renewSession() async {
+    final saved = _refreshToken;
+    if (saved == null) throw StateError('Keine gespeicherte Anmeldung.');
+    final response = await _client.post(Uri.parse('$baseUrl/app/v1/session/refresh'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'refresh_token': saved}))
+      .timeout(const Duration(seconds: 25));
+    if (response.statusCode == 401 || response.statusCode == 422) {
+      await disconnect();
+      throw StateError('Gespeicherte Anmeldung abgelaufen.');
+    }
+    if (response.statusCode != 200) throw StateError(_error(response));
+    await _acceptSession(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
+  Future<http.Response> _authorized(
+      Future<http.Response> Function(String token) send) async {
+    var token = _token;
+    if (token == null && _refreshToken != null) {
+      await _renewSession();
+      token = _token;
+    }
+    if (token == null) throw StateError('Bitte einmal am Testserver anmelden.');
+    var response = await send(token);
+    if (response.statusCode == 401 && _refreshToken != null) {
+      await _renewSession();
+      response = await send(_token!);
+    }
+    if (response.statusCode == 401) _token = null;
+    return response;
+  }
 
   Future<void> login(String password) async {
     final response = await _client.post(Uri.parse('$baseUrl/app/v1/login'),
@@ -19,25 +79,18 @@ class BlitzLiveApi {
       throw StateError(_error(response));
     }
     final data = jsonDecode(response.body) as Map<String, dynamic>;
-    if (data['mode'] != 'read-only' || data['access_token'] is! String) {
-      throw StateError('Server meldet kein freigegebenes Lesekonto.');
-    }
-    _token = data['access_token'] as String;
+    await _acceptSession(data);
   }
 
   Future<Map<String,dynamic>> command(String chargePointId, bool stop) async {
     if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.liveControlsEnabled) {
       throw StateError('Fernsteuerung ist in diesem Test-Build deaktiviert.');
     }
-    final token = _token;
-    if (token == null) {
-      throw StateError('Bitte einmal am Testserver anmelden.');
-    }
     final action = stop ? 'remote-stop' : 'remote-start';
     final uri = Uri.parse('$baseUrl/app/v1/chargers/${Uri.encodeComponent(chargePointId)}/$action');
-    final response = await _client.post(uri,
+    final response = await _authorized((token) => _client.post(uri,
       headers: {'Authorization':'Bearer $token'})
-      .timeout(const Duration(seconds: 38));
+      .timeout(const Duration(seconds: 38)));
     if (response.statusCode != 200) {
       if (response.statusCode == 401) _token = null;
       throw StateError(_error(response));
@@ -55,15 +108,13 @@ class BlitzLiveApi {
     if (amps < 6 || amps > 16) {
       throw RangeError.range(amps, 6, 16, 'amps');
     }
-    final token = _token;
-    if (token == null) throw StateError('Bitte am Testserver anmelden.');
     final uri = Uri.parse('$baseUrl/app/v1/chargers/'
       '${Uri.encodeComponent(chargePointId)}/current-limit');
-    final response = await _client.post(uri,
+    final response = await _authorized((token) => _client.post(uri,
       headers: {'Authorization': 'Bearer $token',
         'Content-Type': 'application/json'},
       body: jsonEncode({'current_a': amps}),
-    ).timeout(const Duration(seconds: 38));
+    ).timeout(const Duration(seconds: 38)));
     if (response.statusCode != 200) {
       if (response.statusCode == 401) _token = null;
       throw StateError(_error(response));
@@ -72,11 +123,10 @@ class BlitzLiveApi {
   }
 
   Future<dynamic> get(String path) async {
-    final token = _token;
-    if (token == null) throw StateError('Bitte zuerst am Testserver anmelden.');
-    final response = await _client.get(Uri.parse('$baseUrl/app/v1$path'),
-      headers: {'Authorization': 'Bearer $token'})
-      .timeout(const Duration(seconds: 25));
+    final response = await _authorized((token) =>
+      _client.get(Uri.parse('$baseUrl/app/v1$path'),
+        headers: {'Authorization': 'Bearer $token'})
+        .timeout(const Duration(seconds: 25)));
     if (response.statusCode != 200) {
       if (response.statusCode == 401) _token = null;
       throw StateError(_error(response));
@@ -90,15 +140,15 @@ class BlitzLiveApi {
     if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.liveControlsEnabled) {
       throw StateError('Im Demo-/Lesemodus nicht verfügbar.');
     }
-    final token = _token;
-    if (token == null) throw StateError('Bitte am Testserver anmelden.');
     final uri = Uri.parse('$baseUrl/app/v1$path');
-    final headers = {'Authorization': 'Bearer $token',
-      'Content-Type': 'application/json'};
-    final response = await (patch
-      ? _client.patch(uri, headers: headers, body: jsonEncode(body))
-      : _client.post(uri, headers: headers, body: jsonEncode(body))
-    ).timeout(const Duration(seconds: 25));
+    final response = await _authorized((token) {
+      final headers = {'Authorization': 'Bearer $token',
+        'Content-Type': 'application/json'};
+      return (patch
+        ? _client.patch(uri, headers: headers, body: jsonEncode(body))
+        : _client.post(uri, headers: headers, body: jsonEncode(body))
+      ).timeout(const Duration(seconds: 25));
+    });
     if (response.statusCode < 200 || response.statusCode >= 300) {
       if (response.statusCode == 401) _token = null;
       throw StateError(_error(response));
@@ -117,6 +167,11 @@ class BlitzLiveApi {
     return 'Serverfehler (HTTP ${response.statusCode}).';
   }
 
-  void disconnect() { _token = null; }
+  Future<void> disconnect() async {
+    _token = null;
+    _refreshToken = null;
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove(_refreshKey);
+  }
   void dispose() { _client.close(); }
 }
