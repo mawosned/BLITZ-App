@@ -185,6 +185,8 @@ class BlitzDemoStore extends ChangeNotifier {
   int liveSelectedAmps = 16;
   int? liveRequestedAmps;
   double? liveMeasuredAmps;
+  int? liveObservedPhases;
+  Map<String, double> livePhaseCurrents = {};
   String? liveCurrentMessage;
   String? liveError;
   double? livePowerKw;
@@ -440,8 +442,21 @@ class BlitzDemoStore extends ChangeNotifier {
         if (connectorStatus is String && connectorStatus.isNotEmpty) {
           active.ocppStatus = connectorStatus;
         }
-        livePowerKw = null;
-        liveMeasuredAmps = null;
+        livePowerKw = (raw['measured_power_kw'] as num?)?.toDouble();
+        liveMeasuredAmps = (raw['measured_current_a'] as num?)?.toDouble();
+        final phaseValue = (raw['observed_active_phases'] as num?)?.toInt();
+        liveObservedPhases = (phaseValue == 1 || phaseValue == 3)
+            ? phaseValue : null;
+        livePhaseCurrents = {};
+        final rawPhaseCurrents = raw['measured_phase_currents_a'];
+        if (rawPhaseCurrents is Map) {
+          for (final entry in rawPhaseCurrents.entries) {
+            final value = entry.value;
+            if (value is num) {
+              livePhaseCurrents[entry.key.toString()] = value.toDouble();
+            }
+          }
+        }
         final readings = (raw['last_meter_readings'] as List<dynamic>? ?? []);
         for (final item in readings) {
           final sample = item as Map<String, dynamic>;
@@ -449,7 +464,7 @@ class BlitzDemoStore extends ChangeNotifier {
               sample['unit']?.toString() == 'A' && liveMeasuredAmps == null) {
             liveMeasuredAmps = double.tryParse(sample['value']?.toString() ?? '');
           }
-          if (sample['measurand'] != 'Power.Active.Import') continue;
+          if (livePowerKw != null || sample['measurand'] != 'Power.Active.Import') continue;
           final value = double.tryParse(sample['value']?.toString() ?? '');
           if (value == null) continue;
           final unit = sample['unit']?.toString() ?? '';
@@ -463,6 +478,8 @@ class BlitzDemoStore extends ChangeNotifier {
       liveError = e.toString().replaceFirst('Bad state: ', '');
       livePowerKw = null;
       liveMeasuredAmps = null;
+      liveObservedPhases = null;
+      livePhaseCurrents = {};
       liveTransactionOpen = false;
       for (final c in liveChargers) { c.online = false; }
       if (!liveMode) rethrow;
