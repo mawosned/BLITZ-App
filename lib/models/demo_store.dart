@@ -76,10 +76,39 @@ class BlitzDemoStore extends ChangeNotifier {
       final preferences = await SharedPreferences.getInstance();
       firstRunComplete = preferences.getBool(firstRunKey) ?? false;
     } catch (_) {
-      // Do not bypass setup silently if local preferences are unavailable.
       firstRunComplete = false;
+    }
+    // Restore a previously authorized staging session at application start.
+    // No password is stored, and failed network requests do not erase login.
+    if (!BlitzBuildConfig.demoOnly) {
+      await restoreLive();
+    }
+    firstRunLoaded = true;
+    notifyListeners();
+  }
+
+  Future<void> restoreLive() async {
+    if (BlitzBuildConfig.demoOnly || liveMode || liveLoading) return;
+    liveLoading = true;
+    notifyListeners();
+    try {
+      if (!await liveApi.restoreSession()) return;
+      await _loadLiveData();
+      if (liveChargers.isEmpty) return;
+      liveMode = true;
+      activeChargerId = liveChargers.first.id;
+      await refreshLive();
+      _liveRefresh?.cancel();
+      _liveRefresh = Timer.periodic(const Duration(seconds: 15), (_) {
+        refreshLive();
+      });
+    } catch (_) {
+      // A temporary server outage should not erase the stored session.
+      liveMode = false;
+      liveChargers = [];
+      liveSessions = [];
     } finally {
-      firstRunLoaded = true;
+      liveLoading = false;
       notifyListeners();
     }
   }
@@ -369,7 +398,7 @@ class BlitzDemoStore extends ChangeNotifier {
         refreshLive();
       });
     } catch (_) {
-      liveApi.disconnect();
+      await liveApi.disconnect();
       liveMode = false;
       liveChargers = [];
       liveSessions = [];
@@ -482,10 +511,10 @@ class BlitzDemoStore extends ChangeNotifier {
     }
   }
 
-  void disconnectLive() {
+  Future<void> disconnectLive() async {
     _liveRefresh?.cancel();
     _liveRefresh = null;
-    liveApi.disconnect();
+    await liveApi.disconnect();
     liveMode = false;
     liveCommandMessage = null;
     liveCommandBusy = false;
