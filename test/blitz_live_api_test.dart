@@ -2,17 +2,19 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:blitz_app/services/blitz_live_api.dart';
 import 'package:blitz_app/config/build_config.dart';
 
 void main() {
-  test('staging login uses no admin API key and token stays transient', () async {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  test('staging login stores refresh token, never admin API key', () async {
     final seen = <http.Request>[];
     final client = MockClient((request) async {
       seen.add(request);
       if (request.url.path == '/app/v1/login') {
         return http.Response(jsonEncode({
-          'access_token': 'test-session', 'mode': 'read-only',
+          'access_token': 'test-session', 'refresh_token': 'persist-test-refresh', 'mode': 'read-only',
           'expires_in': 3600,
         }), 200);
       }
@@ -29,7 +31,7 @@ void main() {
     expect(seen.first.headers.containsKey('X-API-Key'), false);
     expect(seen.last.headers['Authorization'], 'Bearer test-session');
     expect(seen.last.headers.containsKey('X-API-Key'), false);
-    api.disconnect();
+    await api.disconnect();
     expect(api.connected, false);
     await expectLater(api.get('/chargers'), throwsStateError);
     api.dispose();
@@ -52,7 +54,7 @@ void main() {
       if (request.url.path.endsWith('/login')) {
         return http.Response(jsonEncode({
           'access_token':'operator-test',
-          'mode':'read-only',
+          'refresh_token':'persist-operator-refresh', 'mode':'read-only',
         }), 200);
       }
       return http.Response(jsonEncode({
@@ -80,7 +82,7 @@ void main() {
       await expectLater(api.command('WAL-TEST-001', true), throwsStateError);
       expect(requests.length, 1); // Only login request.
     }
-    api.disconnect();
+    await api.disconnect();
     await expectLater(api.command('WAL-TEST-001', true), throwsStateError);
     api.dispose();
   });
@@ -91,7 +93,7 @@ void main() {
       requests.add(request);
       if (request.url.path.endsWith('/login')) {
         return http.Response(jsonEncode({
-          'access_token': 'operator-test', 'mode': 'read-only',
+          'access_token': 'operator-test', 'refresh_token':'persist-operator-refresh', 'mode': 'read-only',
         }), 200);
       }
       if (request.url.path.endsWith('/current-limit')) {
