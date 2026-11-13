@@ -112,7 +112,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                     const SizedBox(width: 5),
                     Flexible(child: Text(current.model + ' · ' +
                         (current.online
-                          ? (store.liveMode ? 'OCPP verbunden' : 'Online (Demo)')
+                          ? (store.liveMode
+                            ? 'OCPP verbunden · ${store.chargerStatusLabel(current)}'
+                            : 'Online (Demo)')
                           : 'Offline'),
                       maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 10,
@@ -120,7 +122,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                   ]),
                 ]),
               )),
-              _statusPill(context, '● ' + store.chargerStatusLabel(current)),
+              _statusPill(context, store.liveMode
+                ? (current.online ? '● ONLINE' : '● OFFLINE')
+                : '● ' + store.chargerStatusLabel(current)),
             ]),
             const SizedBox(height: 20),
             LayoutBuilder(builder: (context, constraints) {
