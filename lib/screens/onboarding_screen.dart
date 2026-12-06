@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/demo_store.dart';
 import '../ui/brand.dart';
+import '../config/build_config.dart';
+import 'ble_provisioning_screen.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key, required this.store});
@@ -172,6 +174,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             style: TextStyle(height: 1.6, fontSize: 11,
               color: BlitzStyle.muted(context))),
           const SizedBox(height: 23),
+          if (BlitzBuildConfig.blePilot) ...[
+            SizedBox(width: double.infinity, child: BButton(
+              label: 'Echte Wallbox einrichten (BLE-Pilot)', icon: Icons.bluetooth_connected,
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const BleProvisioningScreen())))),
+            const SizedBox(height: 10),
+          ],
           SizedBox(width: double.infinity, child: BButton(
             label: 'QR-Code scannen', icon: Icons.qr_code_scanner,
             onPressed: () { setState(() { usingQr = true; stage = 1; }); })),

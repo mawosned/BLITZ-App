@@ -16,6 +16,8 @@ jobs:
           cache: true
       - name: Generate Android/iOS scaffolding
         run: flutter create . --project-name blitz_app --platforms=android,ios
+      - name: Configure Android BLE permissions
+        run: python3 scripts/prepare_android_ble.py
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - name: Test demo and read-only command safety
