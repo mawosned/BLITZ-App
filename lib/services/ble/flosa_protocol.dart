@@ -1,0 +1,102 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
+
+/// Vendor V1.0 signature format. MD5 signing is NOT encryption.
+/// Never log requests, replies, keys, signatures or passwords.
+class FlosaProtocol {
+  FlosaProtocol({required this.key, this.includeReadTimestamp = false,
+    this.ocppSignatureSpace = true}) {
+    if (key.isEmpty) throw ArgumentError('Geräteschlüssel fehlt.');
+  }
+  final String key;
+  final bool includeReadTimestamp, ocppSignatureSpace;
+  static String timestamp(DateTime time) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    return two(time.year % 100) + two(time.month) + two(time.day) +
+        two(time.hour) + two(time.minute) + two(time.second);
+  }
+  String _sign(String content) =>
+      md5.convert(utf8.encode(key + content)).toString().substring(0, 8);
+  Map<String, Object> read(int cmd, DateTime time) {
+    if (cmd != 36 && cmd != 57) throw ArgumentError('Unbekannter Lesebefehl.');
+    final t = timestamp(time);
+    return {'cmd': cmd, if (includeReadTimestamp) 't': t,
+      'sign': _sign(cmd.toString() + t)};
+  }
+  Map<String, Object> wifi(String ssid, String password, DateTime time) {
+    if (ssid.isEmpty || utf8.encode(ssid).length > 32) {
+      throw ArgumentError('WLAN-Name muss 1 bis 32 Bytes enthalten.');
+    }
+    final t = timestamp(time);
+    return {'cmd': 7, 'ssid': ssid, 'pwd': password, 't': t,
+      'sign': _sign('7' + ssid + password + t)};
+  }
+  Map<String, Object> ocpp(OcppBleConfig config, DateTime time) {
+    final t = timestamp(time);
+    final port = config.port.toString();
+    final secure = config.wss ? 2 : 1;
+    final source = '34' + config.host + port + config.path +
+        secure.toString() + config.user + config.password +
+        (ocppSignatureSpace ? ' ' : '') + t;
+    return {'cmd': 34, 'server': config.host, 'server_port': port,
+      'server_path': config.path, 'server_wss': secure, 'server_user': config.user,
+      'server_pwd': config.password, 't': t, 'sign': _sign(source)};
+  }
+}
+
+class OcppBleConfig {
+  OcppBleConfig({required this.host, required this.port, required this.path,
+    required this.user, required this.password, this.wss = true}) {
+    if (!RegExp(r'^[A-Za-z0-9.-]+$').hasMatch(host) ||
+        port < 1 || port > 65535 ||
+        !RegExp(r'^[A-Za-z0-9._:/-]+$').hasMatch(path) ||
+        user.isEmpty || password.isEmpty) {
+      throw ArgumentError('OCPP-Verbindungsdaten ungültig.');
+    }
+  }
+  final String host, path, user, password;
+  final int port;
+  final bool wss;
+  bool matches(Map<String, dynamic> response) =>
+      response['cmd'] == 37 && response['server'] == host &&
+      response['server_port'].toString() == port.toString() &&
+      response['server_path'] == path &&
+      response['server_wss'].toString() == (wss ? 2 : 1).toString() &&
+      response['server_user'] == user && response['server_pwd'] == password;
+}
+
+/// Only non-secret network fields are exposed to the UI.
+class BleNetworkStatus {
+  BleNetworkStatus.fromResponse(Map<String, dynamic> data)
+      : type = int.tryParse(data['net_type'].toString()),
+        online = int.tryParse(data['online'].toString()) == 2,
+        ssid = data['ssid'] is String ? data['ssid'] as String : '',
+        lanIp = data['lan_ip'] is String ? data['lan_ip'] as String : '',
+        lteRssi = int.tryParse(data['lte_rssi'].toString());
+  final int? type, lteRssi;
+  final bool online;
+  final String ssid, lanIp;
+}
+
+/// Bounded buffer for one JSON object. Notifications may split UTF-8 bytes.
+class BleJsonResponse {
+  final List<int> _bytes = [];
+  void clear() => _bytes.clear();
+  Map<String, dynamic>? add(List<int> chunk) {
+    if (_bytes.length + chunk.length > 4096) {
+      clear();
+      throw const FormatException('BLE-Antwort zu groß.');
+    }
+    _bytes.addAll(chunk);
+    Map<String, dynamic>? result;
+    try {
+      final value = jsonDecode(utf8.decode(_bytes));
+      if (value is Map<String, dynamic>) result = value;
+    } on FormatException {
+      return null;
+    }
+    clear();
+    if (result == null) throw const FormatException('Ungültige BLE-Antwort.');
+    return result;
+  }
+}

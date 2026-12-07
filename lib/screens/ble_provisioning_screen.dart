@@ -1,0 +1,262 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
+import '../services/ble/flosa_ble_client.dart';
+import '../services/ble/flosa_protocol.dart';
+import '../ui/brand.dart';
+
+/// Local commissioning only. No fake cloud registration or dashboard success.
+class BleProvisioningScreen extends StatefulWidget {
+  const BleProvisioningScreen({super.key});
+  @override
+  State<BleProvisioningScreen> createState() => _BleProvisioningScreenState();
+}
+class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
+  FlosaBleClient? _client;
+  FlosaBleClient get client {
+    if (_client == null) {
+      _client = FlosaBleClient();
+      _client!.link.addListener(_linkChanged);
+    }
+    return _client!;
+  }
+  void _linkChanged() {
+    if (mounted) setState(() {});
+  }
+  final keyInput = TextEditingController(), ssid = TextEditingController(),
+    wifiPassword = TextEditingController(), user = TextEditingController(),
+    password = TextEditingController();
+  final host = TextEditingController(text: 'ocpp.chargevisor.de');
+  final port = TextEditingController(text: '443');
+  final path = TextEditingController(text: 'ocpp');
+  List<DiscoveredDevice> devices = [];
+  DiscoveredDevice? device;
+  BleNetworkStatus? network;
+  Map<String, String>? ocppSummary;
+  bool busy = false, useWifi = true, confirmed = false, error = false;
+  bool includeReadTimestamp = false, ocppSpace = true;
+  bool wifiWritten = false, ocppWritten = false, ocppVerified = false;
+  String status = 'Starte mit der Bluetooth-Suche.';
+  FlosaProtocol protocol() => FlosaProtocol(key: keyInput.text,
+    includeReadTimestamp: includeReadTimestamp, ocppSignatureSpace: ocppSpace);
+  OcppBleConfig config() => OcppBleConfig(host: host.text.trim(),
+    port: int.tryParse(port.text) ?? 0, path: path.text.trim(),
+    user: user.text.trim(), password: password.text);
+  Future<void> run(Future<void> Function() action) async {
+    if (busy) return;
+    setState(() { busy = true; error = false; });
+    try { await action(); }
+    on BlePilotException catch (e) {
+      if (mounted) setState(() { status = e.message; error = true; });
+    } catch (_) {
+      if (mounted) setState(() {
+        status = 'Aktion fehlgeschlagen. Eingaben, Gerätezugang und Verbindung prüfen.';
+        error = true;
+      });
+    } finally { if (mounted) setState(() => busy = false); }
+  }
+  void clearVerification() {
+    network = null; ocppSummary = null;
+    wifiWritten = false; ocppWritten = false; ocppVerified = false;
+  }
+  void invalidateOcpp() {
+    ocppWritten = false; ocppVerified = false; ocppSummary = null;
+  }
+  @override
+  void dispose() {
+    final c = _client;
+    if (c != null) {
+      c.link.removeListener(_linkChanged);
+      unawaited(c.disconnect());
+    }
+    for (final field in [keyInput, ssid, wifiPassword, host, port, path, user, password]) {
+      field.dispose();
+    }
+    super.dispose();
+  }
+  Widget field(TextEditingController controller, String label,
+      {bool secret = false, VoidCallback? changed, TextInputType? keyboard}) =>
+    Padding(padding: const EdgeInsets.only(bottom: 10), child: TextField(
+      controller: controller, enabled: !busy, obscureText: secret,
+      autocorrect: false, enableSuggestions: false, keyboardType: keyboard,
+      onChanged: (_) => setState(() { changed?.call(); }),
+      decoration: InputDecoration(labelText: label)));
+  Widget action(String label, Future<void> Function() callback,
+      {bool enabled = true, IconData? icon}) => Padding(
+    padding: const EdgeInsets.only(bottom: 9),
+    child: SizedBox(width: double.infinity, child: BButton(
+      label: label, icon: icon, onPressed: busy || !enabled
+          ? null : () => run(callback))));
+  @override
+  Widget build(BuildContext context) {
+    final linked = _client?.connected ?? false;
+    final canRead = linked && keyInput.text.isNotEmpty && confirmed;
+    return Scaffold(
+      backgroundColor: BlitzStyle.background(context),
+      appBar: AppBar(title: const BlitzLogo(width: 84),
+        backgroundColor: BlitzStyle.background(context)),
+      body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+        children: [
+          const BHeading('BLITZ einrichten', subtitle: 'Echter Bluetooth-Pilot'),
+          const SizedBox(height: 12),
+          const BNotice('Nur für eigene, nicht ladende Muster-Wallboxen. '
+            'Keine Kundenhardware verwenden. BLE-Verschlüsselung und '
+            'Geräteschlüssel sind noch nicht verifiziert. Nutze ein isoliertes '
+            'Test-WLAN und ausschließlich Testzugangsdaten.', warning: true),
+          CheckboxListTile(contentPadding: EdgeInsets.zero, value: confirmed,
+            onChanged: busy ? null : (v) => setState(() => confirmed = v == true),
+            title: const Text('Ich verwende eine autorisierte Muster-Wallbox ohne laufende Ladung.')),
+          if (!FlosaBleClient.supported)
+            const BNotice('BLE-Einrichtung ist nur auf iOS und Android verfügbar.', warning: true),
+          action('Wallbox in der Nähe suchen', () async {
+            devices = []; device = null; clearVerification();
+            keyInput.clear(); wifiPassword.clear(); password.clear();
+            status = 'Bluetooth-Suche läuft …';
+            final result = await client.scan();
+            if (!mounted) return;
+            setState(() {
+              devices = result;
+              status = result.isEmpty ? 'Keine passende Wallbox gefunden.'
+                  : 'Wähle die Seriennummer deiner Muster-Wallbox.';
+            });
+          }, enabled: confirmed && FlosaBleClient.supported, icon: Icons.bluetooth_searching),
+          for (final found in devices)
+            ListTile(enabled: !busy && confirmed,
+              leading: const Icon(Icons.ev_station_outlined),
+              title: Text(found.name.substring(4)),
+              subtitle: Text(found.rssi.toString() + ' dBm'),
+              trailing: device?.id == found.id && linked
+                  ? const Icon(Icons.check_circle, color: BlitzStyle.mint)
+                  : const Icon(Icons.chevron_right),
+              onTap: busy || !confirmed ? null : () => run(() async {
+                clearVerification();
+                keyInput.clear(); wifiPassword.clear(); password.clear();
+                device = found;
+                await client.connect(found);
+                if (mounted) setState(() => status = 'BLE verbunden. Geräteschlüssel eingeben.');
+              })),
+          if (device != null && linked) ...[
+            const Divider(),
+            const BHeading('Gerätezugang'),
+            field(keyInput, 'BLE-Geräteschlüssel (von Flosa)', secret: true, changed: clearVerification),
+            ExpansionTile(title: const Text('Protokoll-Kompatibilität (Test)'),
+              children: [
+                SwitchListTile(title: const Text('Zeitstempel bei Lesebefehlen übertragen'),
+                  subtitle: const Text('Standard: gemäß JSON-Beispiel weglassen.'),
+                  value: includeReadTimestamp,
+                  onChanged: busy ? null : (v) => setState(() {
+                    includeReadTimestamp = v; clearVerification();
+                  })),
+                SwitchListTile(title: const Text('Leerzeichen vor OCPP-Signaturzeitstempel'),
+                  subtitle: const Text('Standard: entspricht dem dokumentierten Prüfmuster.'),
+                  value: ocppSpace,
+                  onChanged: busy ? null : (v) => setState(() {
+                    ocppSpace = v; invalidateOcpp();
+                  })),
+              ]),
+            const Divider(),
+            const BHeading('Netzwerk'),
+            BSegment(labels: const ['WLAN', 'Ethernet'], selected: useWifi ? 0 : 1,
+              onSelected: (index) {
+                if (!busy) setState(() { useWifi = index == 0; network = null; wifiWritten = false; });
+              }),
+            const SizedBox(height: 12),
+            if (useWifi) ...[
+              field(ssid, 'WLAN-Name (SSID)', changed: () { wifiWritten = false; network = null; }),
+              field(wifiPassword, 'Test-WLAN-Passwort (optional)', secret: true,
+                changed: () { wifiWritten = false; network = null; }),
+              action('WLAN-Konfiguration übertragen', () async {
+                wifiWritten = false; network = null;
+                await client.writeWifi(protocol(), ssid.text, wifiPassword.text);
+                if (mounted) setState(() {
+                  wifiWritten = true; status = 'WLAN-Befehl bestätigt. Netzwerkstatus separat prüfen.';
+                });
+              }, enabled: canRead && ssid.text.isNotEmpty, icon: Icons.wifi),
+            ] else
+              const BNotice('LAN-Kabel anschließen. Dokumentiert ist nur das '
+                'Auslesen von Ethernet, keine DHCP-/IP-Konfiguration.'),
+            action('Netzwerkstatus auslesen', () async {
+              final result = await client.network(protocol());
+              if (mounted) setState(() {
+                network = result; status = 'Netzwerkstatus gelesen. Noch kein Cloud-Nachweis.';
+              });
+            }, enabled: canRead),
+            if (network != null)
+              BCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Verbindungsart: ' + (switch (network!.type) {
+                  0 => 'Ethernet', 1 => 'WLAN', 2 => '4G', _ => 'Unbekannt'})),
+                Text('Gerätemeldung: ' + (network!.online ? 'Online' : 'Nicht online')),
+                if (network!.type == 1) Text('SSID: ' + network!.ssid),
+                if (network!.type == 0) Text('IP: ' + network!.lanIp),
+                if (network!.type == 2) Text('LTE RSSI: ' + (network!.lteRssi?.toString() ?? 'unbekannt')),
+                if (wifiWritten && (network!.type != 1 || network!.ssid != ssid.text))
+                  const Text('WLAN-Name stimmt noch nicht überein.'),
+              ])),
+            const Divider(),
+            const BHeading('OCPP-Testverbindung', subtitle: 'Manuell provisionierte Teststation'),
+            const BNotice('Nur individuell erstellte Testzugangsdaten verwenden. '
+              'Pfad und Charge Point ID aus ChargeVisor übernehmen. '
+              'Keine produktiven Stations-IDs. Ausschließlich WSS.'),
+            const SizedBox(height: 10),
+            field(host, 'Server (Hostname)', changed: invalidateOcpp),
+            field(port, 'Port', keyboard: TextInputType.number, changed: invalidateOcpp),
+            field(path, 'Serverpfad (genau laut Teststation)', changed: invalidateOcpp),
+            field(user, 'OCPP-Benutzer / Charge Point ID', changed: invalidateOcpp),
+            field(password, 'OCPP-Testpasswort', secret: true, changed: invalidateOcpp),
+            action('Vorhandene OCPP-Konfiguration auslesen', () async {
+              final result = await client.readOcpp(protocol());
+              if (mounted) setState(() {
+                ocppSummary = result; status = 'OCPP-Konfiguration gelesen.';
+              });
+            }, enabled: canRead),
+            if (ocppSummary != null)
+              BCard(child: Text((ocppSummary!['server'] ?? '') + ':' +
+                (ocppSummary!['server_port'] ?? '') + '/' +
+                (ocppSummary!['server_path'] ?? '') + '\nGeräte-ID: ' +
+                (ocppSummary!['server_user'] ?? ''))),
+            action('OCPP-Konfiguration übertragen', () async {
+              final settings = config();
+              final accepted = await showDialog<bool>(context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Testserver konfigurieren?'),
+                  content: const Text('Dies ändert die Serververbindung der ausgewählten '
+                    'Muster-Wallbox. Sie kann vom bisherigen Server getrennt werden.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Abbrechen')),
+                    FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Übertragen')),
+                  ]));
+              if (accepted != true || !mounted) return;
+              ocppWritten = false; ocppVerified = false;
+              await client.writeOcpp(protocol(), settings);
+              if (mounted) setState(() {
+                ocppWritten = true; status = 'OCPP-Befehl bestätigt. Jetzt Konfiguration auslesen.';
+              });
+            }, enabled: canRead && user.text.isNotEmpty && password.text.isNotEmpty),
+            action('OCPP-Konfiguration überprüfen', () async {
+              final matches = await client.verifyOcpp(protocol(), config());
+              if (mounted) setState(() {
+                ocppVerified = matches; error = !matches;
+                status = matches ? 'OCPP-Konfiguration stimmt überein. '
+                    'Cloud-Verbindung und Kontozuordnung sind noch nicht geprüft.'
+                    : 'OCPP-Konfiguration stimmt nicht vollständig überein.';
+              });
+            }, enabled: canRead && user.text.isNotEmpty && password.text.isNotEmpty),
+            if (ocppWritten || ocppVerified)
+              const BNotice('Nächster Schritt: tatsächliche BootNotification '
+                'und Gerätezuordnung in ChargeVisor prüfen. Lokale Bestätigung allein '
+                'schaltet die Wallbox nicht frei.'),
+            action('Bluetooth trennen', () async {
+              await client.disconnect();
+              if (mounted) setState(() {
+                device = null; keyInput.clear(); wifiPassword.clear(); password.clear();
+                clearVerification(); status = 'Bluetooth getrennt.';
+              });
+            }),
+          ],
+          if (busy) const LinearProgressIndicator(),
+          const SizedBox(height: 10),
+          BNotice(status, warning: error),
+        ])),
+    );
+  }
+}

@@ -15,6 +15,7 @@ on:
           - demo
           - live-readonly
           - live-control
+          - ble-pilot
 
 permissions:
   contents: read
@@ -78,7 +79,7 @@ jobs:
           import plistlib
           from pathlib import Path
           plist = plistlib.loads(Path('ios/Runner/Info.plist').read_bytes())
-          for name in ('NSCameraUsageDescription', 'NSPhotoLibraryUsageDescription'):
+          for name in ('NSCameraUsageDescription', 'NSPhotoLibraryUsageDescription', 'NSBluetoothAlwaysUsageDescription'):
               if not plist.get(name):
                   raise SystemExit(f'Missing Apple privacy description: {name}')
           print('Required camera and photo library privacy descriptions are present.')
@@ -178,7 +179,14 @@ jobs:
           BLITZ_APP_MODE: ${{ inputs.app_mode }}
         run: |
           set -euo pipefail
+          BLE_PILOT=false
           case "$BLITZ_APP_MODE" in
+            ble-pilot)
+              DEMO_ONLY=true
+              CONTROLS_ENABLED=false
+              BLE_PILOT=true
+              echo "BLITZ private BLE commissioning pilot; no staging cloud controls."
+              ;;
             demo)
               DEMO_ONLY=true
               CONTROLS_ENABLED=false
@@ -204,6 +212,7 @@ jobs:
             --build-number=${{ github.run_number }} \
             --dart-define=BLITZ_DEMO_ONLY="$DEMO_ONLY" \
             --dart-define=BLITZ_LIVE_CONTROLS_ENABLED="$CONTROLS_ENABLED" \
+            --dart-define=BLITZ_BLE_PILOT="$BLE_PILOT" \
             --export-options-plist=ios/ExportOptions.plist
       - name: Upload signed IPA to App Store Connect
         shell: bash

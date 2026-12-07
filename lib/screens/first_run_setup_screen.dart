@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/demo_store.dart';
 import '../ui/brand.dart';
+import '../config/build_config.dart';
+import 'ble_provisioning_screen.dart';
 
 /// Guided introduction shown only before a local demo device is paired.
 /// Bluetooth discovery, network provisioning and pairing are simulations.
@@ -176,8 +178,16 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
                     'Deine Wallbox. Deine Energie. Deine Kontrolle.\n'
                     'Verbinde jetzt deine erste BLITZ Wallbox.'),
                   const SizedBox(height: 37),
+                  if (BlitzBuildConfig.blePilot) ...[
+                    methodCard(Icons.bluetooth_connected,
+                      'Echte Wallbox einrichten',
+                      'Bluetooth-Pilot für autorisierte Mustergeräte',
+                      () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => const BleProvisioningScreen()))),
+                    const SizedBox(height: 13),
+                  ],
                   methodCard(Icons.bluetooth_searching,
-                    'Über Bluetooth suchen',
+                    BlitzBuildConfig.blePilot ? 'Bluetooth-Demo starten' : 'Über Bluetooth suchen',
                     'BLITZ Wallboxen in deiner Nähe finden',
                     startBluetooth),
                   const SizedBox(height: 13),

@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 /// Compile-time switches. Demo builds cannot open the staging network connection
 /// or send any OCPP commands, regardless of UI navigation.
 class BlitzBuildConfig {
+  // Explicit private commissioning pilot; ordinary demo/live builds stay unchanged.
+  static const blePilot = bool.fromEnvironment('BLITZ_BLE_PILOT', defaultValue: false);
   static const demoOnly = bool.fromEnvironment(
     'BLITZ_DEMO_ONLY', defaultValue: false);
 

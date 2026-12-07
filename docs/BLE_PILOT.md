@@ -1,0 +1,29 @@
+# BLITZ BLE commissioning pilot (2026-12-06)
+
+Private repository only. Do not publish the confidential vendor document, keys, or traffic.
+Existing UI, demo and separate test backend remain unchanged. The BLE pilot does not use or change Render, ChargeVisor, Neon, or customer data. It does not mark a real charger as registered, create a demo charger as a side effect, or switch to live control after BLE acknowledgement. A later API will verify the actual OCPP BootNotification and ownership.
+
+## Build
+- Android: run flutter create . --project-name blitz_app --platforms=android,ios, then python3 scripts/prepare_android_ble.py, flutter pub get, flutter run --dart-define=BLITZ_DEMO_ONLY=true --dart-define=BLITZ_BLE_PILOT=true.
+- iOS on Mac: bash scripts/prepare_ios_project.sh, flutter pub get, flutter run --dart-define=BLITZ_DEMO_ONLY=true --dart-define=BLITZ_BLE_PILOT=true.
+- TestFlight manual workflow now offers ble-pilot; do not distribute to public/external tester groups. Main-only gate remains in place. No upload is triggered by this branch.
+- CI: flutter analyze --no-fatal-infos and flutter test. Pilot requires physical hardware acceptance.
+
+## Supported scope
+Real discovery of vendor name format; GATT discovery by FFE0/FFE1 prefixes; subscribe to notifications; Wi-Fi write/read, OCPP write/read, WSS config readback. Ethernet and 4G status can be read; DHCP/static IP, Wi-Fi scanning by the charger, Ethernet preference, Modbus, digital input, PLC and QR payload formats are not documented. No invented commands. Existing simulated setup stays separate.
+
+## Safety / vendor clarifications
+- Per-device BLE key must be provided by Flosa. Example key in unit test only. No secret persisted/logged. Read responses may carry passwords: only sanitized network fields and non-secret OCPP fields enter UI.
+- MD5 truncation is NOT encryption. Need vendor evidence of authenticated BLE pairing/link security and secure device-specific keys before production. Until then use an isolated test network, sample device and disposable credentials. No actual production rollout.
+- Read request examples omit timestamp despite including it in signature; selectable pilot option. Timestamp uses local phone clock; expected timezone/tolerance needs confirmation.
+- OCPP signature example matches a space before t; selectable explicit compatibility option. The example JSON appears to contain a trailing space in user; implementation does not add one. Confirm firmware.
+- Use discovered full characteristic UUID. Write-with-response and notification/indication required. No guessed fragmentation; if packet exceeds negotiated MTU, stop and request vendor framing. If a timeout occurs, reconnect and read back before retrying.
+- WSS only in real pilot. Confirm server_path construction, whether charger appends identity, actual Basic Auth behavior and certificate validation with Flosa. Obtain dedicated manually provisioned ChargeVisor test credentials before write. Do not reuse any installed customer station.
+
+## Test checklist (not yet executed on hardware)
+1. Scan and connect a single idle sample; verify permissions/UUID on Android and iPhone.
+2. Enter vendor-provided key; read network and OCPP status with explicit protocol options.
+3. Set isolated Wi-Fi; verify SSID and status readback. Test Ethernet without guessing IP-setting commands.
+4. Save dedicated WSS test station settings; verify readback, disconnect/reconnect, and check BootNotification on ChargeVisor separately.
+5. Check wrong key, malformed response, disconnect, denied permission, MTU limit and incorrect Wi-Fi.
+6. Only after pass: implement BLITZ API for secure ownership and mobile session, then actual cloud state/control. Retire old backend only after successful migration and backup.
