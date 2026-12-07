@@ -47,6 +47,16 @@ void main() {
     api.dispose();
   });
 
+  test('login refuses sessions without a refresh token', () async {
+    final api = BlitzLiveApi(client: MockClient((request) async =>
+      http.Response(jsonEncode({
+        'access_token': 'incomplete', 'mode': 'read-only',
+      }), 200)));
+    await expectLater(api.login('test-password'), throwsStateError);
+    expect(api.connected, false);
+    api.dispose();
+  });
+
   test('physical remote commands depend on the signed build capability', () async {
     final requests = <http.Request>[];
     final client = MockClient((request) async {
@@ -134,7 +144,8 @@ void main() {
       requests.add(request);
       if (request.url.path.endsWith('/login')) {
         return http.Response(jsonEncode({
-          'access_token': 'operator-test', 'mode': 'read-only',
+          'access_token': 'operator-test', 'refresh_token': 'persist-rfid-refresh',
+          'mode': 'read-only',
         }), 200);
       }
       return http.Response(jsonEncode({'ok': true}), 201);
