@@ -68,6 +68,8 @@ void main() {
 
   test('device name and custom UUID prefixes', () {
     expect(FlosaBleClient.deviceName('ble_ks0117225120001'), true);
+    expect(FlosaBleClient.deviceName('ble_yt0117226110001'), true);
+    expect(FlosaBleClient.deviceName('ble_yt011722611000'), false);
     expect(FlosaBleClient.deviceName('ble_ks0117400000001'), true);
     expect(FlosaBleClient.deviceName('random-device'), false);
     expect(FlosaBleClient.uuidMatches('ffe00000-3728-0000-0000-56340000f536', 'ffe0'), true);
