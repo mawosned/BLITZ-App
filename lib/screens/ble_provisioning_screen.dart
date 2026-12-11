@@ -142,7 +142,9 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
           for (final found in devices)
             ListTile(enabled: !busy && confirmed,
               leading: const Icon(Icons.ev_station_outlined),
-              title: Text(found.name.substring(4)),
+              title: Text(found.name.toLowerCase().startsWith('ble_') && found.name.length > 4
+                ? found.name.substring(4)
+                : (found.name.isEmpty ? 'BLE-Gerät mit FFE0-Dienst' : found.name)),
               subtitle: Text(found.rssi.toString() + ' dBm'),
               trailing: device?.id == found.id && linked
                   ? const Icon(Icons.check_circle, color: BlitzStyle.mint)
