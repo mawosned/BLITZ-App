@@ -29,7 +29,9 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
   final host = TextEditingController(text: 'ocpp.chargevisor.de');
   final port = TextEditingController(text: '443');
   final path = TextEditingController(text: 'ocpp');
-  List<DiscoveredDevice> devices = [];
+  List<DiscoveredDevice> devices = [], otherDevices = [];
+  int scanTotal = 0, scanUnnamed = 0;
+  bool showDiagnostics = false;
   DiscoveredDevice? device;
   BleNetworkStatus? network;
   Map<String, String>? ocppSummary;
@@ -109,17 +111,34 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
           if (!FlosaBleClient.supported)
             const BNotice('BLE-Einrichtung ist nur auf iOS und Android verfügbar.', warning: true),
           action('Wallbox in der Nähe suchen', () async {
-            devices = []; device = null; clearVerification();
+            devices = []; otherDevices = []; scanTotal = 0; scanUnnamed = 0;
+            device = null; clearVerification();
             keyInput.clear(); wifiPassword.clear(); password.clear();
             status = 'Bluetooth-Suche läuft …';
             final result = await client.scan();
             if (!mounted) return;
             setState(() {
-              devices = result;
-              status = result.isEmpty ? 'Keine passende Wallbox gefunden.'
-                  : 'Wähle die Seriennummer deiner Muster-Wallbox.';
+              devices = result.candidates;
+              otherDevices = result.otherDevices;
+              scanTotal = result.totalSeen;
+              scanUnnamed = result.unnamedCount;
+              status = result.candidates.isEmpty
+                ? 'Noch keine BLiTZ-Wallbox erkannt. Diagnose zeigt, ob BLE-Geräte empfangen wurden.'
+                : 'Wähle die Seriennummer deiner Muster-Wallbox.';
             });
           }, enabled: confirmed && FlosaBleClient.supported, icon: Icons.bluetooth_searching),
+          if (scanTotal > 0) ...[
+            BNotice('BLE-Geräte gesehen: ' + scanTotal.toString() +
+              '. BLiTZ-Kandidaten: ' + devices.length.toString() +
+              '. Ohne Namen: ' + scanUnnamed.toString() + '.'),
+            SwitchListTile(
+              title: const Text('Erweiterte Bluetooth-Diagnose'),
+              subtitle: const Text('Zeigt auch Geräte mit unbekanntem oder fehlendem Namen. '
+                'Nur eine eigene Muster-Wallbox auswählen.'),
+              value: showDiagnostics,
+              onChanged: busy ? null : (v) => setState(() => showDiagnostics = v),
+            ),
+          ],
           for (final found in devices)
             ListTile(enabled: !busy && confirmed,
               leading: const Icon(Icons.ev_station_outlined),
@@ -135,6 +154,47 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                 await client.connect(found);
                 if (mounted) setState(() => status = 'BLE verbunden. Geräteschlüssel eingeben.');
               })),
+          if (showDiagnostics && otherDevices.isNotEmpty) ...[
+            const BHeading('Andere BLE-Geräte',
+              subtitle: 'Nur Diagnose. Das Gerät muss FFE0/FFE1 anbieten.'),
+            for (final found in otherDevices.take(20))
+              ListTile(
+                enabled: !busy && confirmed,
+                leading: const Icon(Icons.bluetooth),
+                title: Text(found.name.trim().isEmpty
+                  ? 'Unbenanntes BLE-Gerät' : found.name),
+                subtitle: Text('Signal: ' + found.rssi.toString() + ' dBm · Kennung: ' + found.id),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: busy || !confirmed ? null : () => run(() async {
+                  final proceed = await showDialog<bool>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: const Text('Unbekanntes BLE-Gerät prüfen?'),
+                      content: const Text('Nur mit einer eigenen Flosa-Muster-Wallbox '
+                        'verbinden. Vor dem Zugriff wird der FFE0/FFE1-Dienst '
+                        'verifiziert. Es werden noch keine Einstellungen geschrieben.'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(context, false),
+                          child: const Text('Abbrechen')),
+                        FilledButton(onPressed: () => Navigator.pop(context, true),
+                          child: const Text('Dienst prüfen')),
+                      ],
+                    ),
+                  );
+                  if (proceed != true || !mounted) return;
+                  clearVerification();
+                  keyInput.clear(); wifiPassword.clear(); password.clear();
+                  device = found;
+                  await client.connect(found, allowDiagnosticCandidate: true);
+                  if (mounted) setState(() {
+                    status = 'FFE0/FFE1 geprüft. Geräteschlüssel eingeben.';
+                  });
+                }),
+              ),
+            if (otherDevices.length > 20)
+              BNotice('Weitere ' + (otherDevices.length - 20).toString() +
+                ' Geräte erkannt. Suche näher an der Wallbox erneut starten.'),
+          ],
           if (device != null && linked) ...[
             const Divider(),
             const BHeading('Gerätezugang'),

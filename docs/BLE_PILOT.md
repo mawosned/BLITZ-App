@@ -27,3 +27,17 @@ Real discovery of vendor name format; GATT discovery by FFE0/FFE1 prefixes; subs
 4. Save dedicated WSS test station settings; verify readback, disconnect/reconnect, and check BootNotification on ChargeVisor separately.
 5. Check wrong key, malformed response, disconnect, denied permission, MTU limit and incorrect Wi-Fi.
 6. Only after pass: implement BLITZ API for secure ownership and mobile session, then actual cloud state/control. Retire old backend only after successful migration and backup.
+
+
+## iOS discovery diagnostics (11 December 2026)
+The prior 6-second scan hid every advertisement whose local name did not exactly
+match the vendor pattern. The new pilot scans 12 seconds and reports raw
+advertisement counts and unnamed devices. An explicit diagnostic option shows
+other nearby peripherals to identify a missing/altered name.
+The plugin was updated to 5.6.0 for its iOS advertisement local-name preference.
+Unrecognized devices cannot be used without explicit owner confirmation and
+verification of the documented FFE0/FFE1 GATT service and characteristic.
+Scanning alone never writes to the charger. No identifiers leave the app.
+On iPhone, use the actual Echte Wallbox einrichten (BLE-Pilot) screen,
+not the simulated setup. Check iOS Bluetooth permission and compare with
+LightBlue's Peripherals Nearby scan, as pictured in the Flosa spec.
