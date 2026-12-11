@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:blitz_app/services/ble/flosa_protocol.dart';
 import 'package:blitz_app/services/ble/flosa_ble_client.dart';
@@ -43,6 +45,27 @@ void main() {
     expect(r.add(bytes.sublist(split)), {'cmd': 58, 'ssid': 'Grün'});
     expect(() => r.add(List<int>.filled(4097, 0)), throwsFormatException);
   });
+  test('iOS advertisement with no local name can be a Flosa candidate', () {
+    final device = DiscoveredDevice(
+      id: 'ios-test-peripheral',
+      name: '',
+      serviceUuids: [Uuid.parse('ffe00000-3728-0000-0000-56340000f536')],
+      manufacturerData: Uint8List(0),
+      serviceData: {},
+      rssi: -43,
+    );
+    expect(FlosaBleClient.candidate(device), true);
+    final unknown = DiscoveredDevice(
+      id: 'other-peripheral',
+      name: '',
+      serviceUuids: [Uuid.parse('180f')],
+      manufacturerData: Uint8List(0),
+      serviceData: {},
+      rssi: -55,
+    );
+    expect(FlosaBleClient.candidate(unknown), false);
+  });
+
   test('device name and custom UUID prefixes', () {
     expect(FlosaBleClient.deviceName('ble_ks0117225120001'), true);
     expect(FlosaBleClient.deviceName('ble_ks0117400000001'), true);
