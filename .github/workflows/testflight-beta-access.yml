@@ -1,0 +1,202 @@
+name: BLiTZ TestFlight tester access (Apple API)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Diagnose oder gezielte Tester-/Gruppen-Zuweisung"
+        required: true
+        type: choice
+        default: diagnose
+        options:
+          - diagnose
+          - assign-individual
+          - assign-missing-group
+      tester_email:
+        description: "E-Mail des bereits vorhandenen TestFlight-Testers"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blitz-testflight-tester-access
+  cancel-in-progress: false
+
+jobs:
+  tester-access:
+    runs-on: ubuntu-latest
+    environment: testflight
+    timeout-minutes: 10
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+      REQUESTED_ACTION: ${{ inputs.action }}
+      TESTER_EMAIL: ${{ inputs.tester_email }}
+    steps:
+      - name: Configure Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install JWT signing library
+        run: python -m pip install --disable-pip-version-check 'PyJWT[crypto]>=2.9,<3'
+      - name: Diagnose build and assign only if requested
+        shell: bash
+        run: |
+          import base64
+          import json
+          import os
+          import sys
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          
+          import jwt
+          
+          BASE = "https://api.appstoreconnect.apple.com"
+          BUNDLE_ID = "de.walectra.blitz"
+          BUILD_NUMBER = "17"
+          EMAIL = os.environ.get("TESTER_EMAIL", "").strip().lower()
+          ACTION = os.environ.get("REQUESTED_ACTION", "diagnose")
+          if not EMAIL or "@" not in EMAIL:
+              sys.exit("Bitte eine gültige bestehende Tester-E-Mail im Workflow angeben.")
+          
+          def masked(value):
+              name, domain = value.split("@", 1)
+              return name[:2] + "***@" + domain
+          
+          key = base64.b64decode(os.environ["ASC_PRIVATE_KEY_BASE64"], validate=True)
+          now = int(time.time())
+          token = jwt.encode(
+              {"iss": os.environ["ASC_ISSUER_ID"], "iat": now,
+               "exp": now + 600, "aud": "appstoreconnect-v1"},
+              key, algorithm="ES256",
+              headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"},
+          )
+          del key
+          
+          def request(path, params=None, method="GET", body=None):
+              if path.startswith("https://"):
+                  if not path.startswith(BASE + "/"):
+                      sys.exit("Unerwartete API-Pagination außerhalb von App Store Connect.")
+                  url = path
+              else:
+                  url = BASE + path
+                  if params:
+                      url += "?" + urllib.parse.urlencode(params)
+              payload = json.dumps(body).encode("utf-8") if body is not None else None
+              headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+              if payload is not None:
+                  headers["Content-Type"] = "application/json"
+              req = urllib.request.Request(url, data=payload, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      content = resp.read()
+                      return json.loads(content) if content else {}
+              except urllib.error.HTTPError as error:
+                  content = error.read().decode("utf-8", "replace")
+                  try:
+                      details = json.loads(content)
+                      issues = details.get("errors", [])
+                      for item in issues[:5]:
+                          print("APPLE API ERROR:", error.code, item.get("code", ""),
+                                item.get("title", ""), item.get("detail", "")[:600])
+                  except ValueError:
+                      print("APPLE API ERROR:", error.code, content[:700])
+                  sys.exit("Apple hat die API-Anfrage abgelehnt. Die Details stehen oben; keine weitere Änderung ausgeführt.")
+              except urllib.error.URLError as error:
+                  sys.exit("Apple-API nicht erreichbar: " + str(error.reason))
+          
+          def list_all(path, params=None):
+              result = []
+              next_page = path
+              query = params
+              while next_page:
+                  response = request(next_page, query)
+                  result += response.get("data", [])
+                  next_page = response.get("links", {}).get("next")
+                  query = None
+                  if len(result) > 2500:
+                      sys.exit("Zu viele Ergebnisse. Abbruch ohne Änderung.")
+              return result
+          
+          apps = list_all("/v1/apps", {"filter[bundleId]": BUNDLE_ID, "limit": 50})
+          if len(apps) != 1:
+              sys.exit(f"Erwartet genau eine BLiTZ-App mit {BUNDLE_ID}, gefunden: {len(apps)}.")
+          app_id = apps[0]["id"]
+          print("BLiTZ-App gefunden, Bundle ID:", BUNDLE_ID)
+          
+          builds = list_all(f"/v1/apps/{app_id}/builds", {"limit": 200})
+          target_builds = [x for x in builds if str(x.get("attributes", {}).get("version")) == BUILD_NUMBER]
+          if len(target_builds) != 1:
+              sys.exit(f"Build {BUILD_NUMBER} nicht eindeutig gefunden (Treffer: {len(target_builds)}).")
+          build = target_builds[0]
+          build_id = build["id"]
+          attrs = build.get("attributes", {})
+          print("Build:", BUILD_NUMBER, "| Verarbeitung:", attrs.get("processingState"),
+                "| Publikum:", attrs.get("buildAudienceType"), "| abgelaufen:", attrs.get("expired"))
+          if attrs.get("processingState") != "VALID" or attrs.get("expired"):
+              sys.exit("Build ist nicht gültig oder abgelaufen: keine Testeränderung.")
+          
+          testers = list_all("/v1/betaTesters", {"filter[email]": EMAIL, "limit": 50})
+          testers = [x for x in testers if x.get("attributes", {}).get("email", "").lower() == EMAIL]
+          if len(testers) != 1:
+              sys.exit(f"Tester {masked(EMAIL)} nicht eindeutig gefunden (Treffer: {len(testers)}).")
+          tester = testers[0]
+          tester_id = tester["id"]
+          print("Tester:", masked(EMAIL), "| Status:", tester.get("attributes", {}).get("state"))
+          
+          build_groups = list_all(f"/v1/builds/{build_id}/betaGroups", {"limit": 200})
+          tester_groups = list_all(f"/v1/betaTesters/{tester_id}/betaGroups", {"limit": 200})
+          existing_individuals = list_all(f"/v1/builds/{build_id}/individualTesters", {"limit": 200})
+          bg_ids = {g["id"] for g in build_groups}
+          tg_ids = {g["id"] for g in tester_groups}
+          individual_ids = {t["id"] for t in existing_individuals}
+          print("Build-17-Gruppen:", [g.get("attributes", {}).get("name") for g in build_groups])
+          print("Tester-Gruppen:", [g.get("attributes", {}).get("name") for g in tester_groups])
+          print("Gemeinsame Gruppen:", len(bg_ids & tg_ids))
+          print("Tester direkt zugewiesen:", tester_id in individual_ids)
+          
+          prior = [b for b in builds if str(b.get("attributes", {}).get("version")) == "13"]
+          candidates = []
+          if len(prior) == 1:
+              prior_groups = list_all(f"/v1/builds/{prior[0]['id']}/betaGroups", {"limit": 200})
+              prior_ids = {x["id"] for x in prior_groups}
+              candidates = [g for g in tester_groups if g["id"] in prior_ids and g["id"] not in bg_ids]
+          print("Gruppen des Testers, die Build 13 hatten, aber Build 17 nicht:",
+                [g.get("attributes", {}).get("name") for g in candidates])
+          
+          if ACTION == "diagnose":
+              print("DIAGNOSE BEENDET: keine Tester-/Gruppenänderungen vorgenommen.")
+          elif ACTION == "assign-individual":
+              if tester_id in individual_ids:
+                  print("Bereits einzeln zugewiesen. Keine Änderung; Problem liegt ggf. bei Apple/TestFlight.")
+              else:
+                  print("Versuche, ausschließlich den gewählten Tester zu Build 17 hinzuzufügen ...")
+                  request(f"/v1/builds/{build_id}/relationships/individualTesters",
+                          method="POST",
+                          body={"data": [{"type": "betaTesters", "id": tester_id}]})
+                  print("APPLE API: Zuweisung angenommen; überprüfe erneut ...")
+                  verified = list_all(f"/v1/builds/{build_id}/individualTesters", {"limit": 200})
+                  if tester_id not in {t["id"] for t in verified}:
+                      sys.exit("API-Aufruf angenommen, aber Tester ist nach erneuter Abfrage nicht zugewiesen.")
+                  print("ERFOLG: Build 17 wurde diesem Tester direkt zugewiesen.")
+          elif ACTION == "assign-missing-group":
+              if len(candidates) != 1:
+                  sys.exit("Nicht genau eine geeignete fehlende Gruppe gefunden. Keine Änderung.")
+              group = candidates[0]
+              group_name = group.get("attributes", {}).get("name", "")
+              print("Achtung: Freigabe betrifft alle Tester der bestehenden Gruppe:", group_name)
+              request(f"/v1/builds/{build_id}/relationships/betaGroups",
+                      method="POST",
+                      body={"data": [{"type": "betaGroups", "id": group["id"]}]})
+              print("APPLE API: Gruppenzuordnung angenommen.")
+              verified = list_all(f"/v1/builds/{build_id}/betaGroups", {"limit": 200})
+              if group["id"] not in {g["id"] for g in verified}:
+                  sys.exit("API-Aufruf angenommen, aber Gruppe nach erneuter Abfrage nicht vorhanden.")
+              print("ERFOLG: Build 17 ist jetzt für diese bestehende Gruppe freigegeben.")
+          else:
+              sys.exit("Unbekannte Aktion.")
