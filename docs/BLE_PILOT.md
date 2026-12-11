@@ -41,3 +41,11 @@ Scanning alone never writes to the charger. No identifiers leave the app.
 On iPhone, use the actual Echte Wallbox einrichten (BLE-Pilot) screen,
 not the simulated setup. Check iOS Bluetooth permission and compare with
 LightBlue's Peripherals Nearby scan, as pictured in the Flosa spec.
+
+## Real device name variation (11 December 2026)
+LightBlue reported a user-owned Flosa sample advertising as
+`ble_yt0117226110001`. The vendor V1.0 PDF specifies only `ble_ks`.
+Include both exact 15-character serial formats in candidate discovery,
+but DO NOT assume the YT variant implements the same GATT protocol until
+FFE0 / FFE1 discovery and an authenticated read-only command succeed.
+Do not treat the advertised BLE name as a secure claim or proof of ownership.
