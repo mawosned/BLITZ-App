@@ -141,34 +141,86 @@ jobs:
           if attrs.get("processingState") != "VALID" or attrs.get("expired"):
               sys.exit("Build ist nicht gültig oder abgelaufen: keine Testeränderung.")
           
-          testers = list_all("/v1/betaTesters", {"filter[email]": EMAIL, "limit": 50})
-          testers = [x for x in testers if x.get("attributes", {}).get("email", "").lower() == EMAIL]
-          if len(testers) != 1:
-              sys.exit(f"Tester {masked(EMAIL)} nicht eindeutig gefunden (Treffer: {len(testers)}).")
-          tester = testers[0]
-          tester_id = tester["id"]
-          print("Tester:", masked(EMAIL), "| Status:", tester.get("attributes", {}).get("state"))
+          # Apple may return multiple betaTester records for the same email, including
+          # records for other apps. Do not select one solely by email.
+          raw_testers = list_all("/v1/betaTesters", {"filter[email]": EMAIL, "limit": 50})
+          testers_by_id = {
+              x["id"]: x for x in raw_testers
+              if x.get("attributes", {}).get("email", "").lower() == EMAIL
+          }
+          testers = list(testers_by_id.values())
+          print("Apple-Tester-Eintraege mit dieser E-Mail:", len(testers))
+          if not testers:
+              sys.exit("Kein existierender Tester gefunden. Keine Aenderung.")
           
           build_groups = list_all(f"/v1/builds/{build_id}/betaGroups", {"limit": 200})
-          tester_groups = list_all(f"/v1/betaTesters/{tester_id}/betaGroups", {"limit": 200})
           existing_individuals = list_all(f"/v1/builds/{build_id}/individualTesters", {"limit": 200})
           bg_ids = {g["id"] for g in build_groups}
-          tg_ids = {g["id"] for g in tester_groups}
           individual_ids = {t["id"] for t in existing_individuals}
           print("Build-17-Gruppen:", [g.get("attributes", {}).get("name") for g in build_groups])
-          print("Tester-Gruppen:", [g.get("attributes", {}).get("name") for g in tester_groups])
-          print("Gemeinsame Gruppen:", len(bg_ids & tg_ids))
-          print("Tester direkt zugewiesen:", tester_id in individual_ids)
           
           prior = [b for b in builds if str(b.get("attributes", {}).get("version")) == "13"]
-          candidates = []
+          prior_groups = []
+          prior_individual_ids = set()
           if len(prior) == 1:
               prior_groups = list_all(f"/v1/builds/{prior[0]['id']}/betaGroups", {"limit": 200})
-              prior_ids = {x["id"] for x in prior_groups}
-              candidates = [g for g in tester_groups if g["id"] in prior_ids and g["id"] not in bg_ids]
-          print("Gruppen des Testers, die Build 13 hatten, aber Build 17 nicht:",
-                [g.get("attributes", {}).get("name") for g in candidates])
+              prior_individuals = list_all(f"/v1/builds/{prior[0]['id']}/individualTesters", {"limit": 200})
+              prior_individual_ids = {t["id"] for t in prior_individuals}
+          prior_ids = {x["id"] for x in prior_groups}
+          print("Build-13-Gruppen:", [g.get("attributes", {}).get("name") for g in prior_groups])
           
+          details = []
+          for number, tester in enumerate(testers, 1):
+              tester_apps = list_all(f"/v1/betaTesters/{tester['id']}/apps", {"limit": 200})
+              tester_groups_for_record = list_all(
+                  f"/v1/betaTesters/{tester['id']}/betaGroups", {"limit": 200}
+              )
+              app_match = app_id in {a["id"] for a in tester_apps}
+              group_ids = {g["id"] for g in tester_groups_for_record}
+              used_13 = bool(group_ids & prior_ids) or tester["id"] in prior_individual_ids
+              used_17 = bool(group_ids & bg_ids) or tester["id"] in individual_ids
+              details.append({
+                  "tester": tester,
+                  "groups": tester_groups_for_record,
+                  "app_match": app_match,
+                  "used_13": used_13,
+                  "used_17": used_17,
+              })
+              print(f"Eintrag {number}: Status={tester.get('attributes', {}).get('state')}, "
+                    f"BLiTZ-Zugehoerigkeit={app_match}, Zugriff Build13={used_13}, "
+                    f"Zugriff Build17={used_17}, "
+                    f"Gruppen={[g.get('attributes', {}).get('name') for g in tester_groups_for_record]}")
+          
+          # Prefer a beta tester explicitly belonging to this app, then one that had
+          # access to the previously successful Build 13. Never mutate if ambiguous.
+          app_relevant = [d for d in details if d["app_match"]]
+          candidates_for_selection = app_relevant
+          if len(candidates_for_selection) > 1:
+              had_build_13 = [d for d in candidates_for_selection if d["used_13"]]
+              if len(had_build_13) == 1:
+                  candidates_for_selection = had_build_13
+          if len(candidates_for_selection) > 1:
+              has_build_17 = [d for d in candidates_for_selection if d["used_17"]]
+              if len(has_build_17) == 1:
+                  candidates_for_selection = has_build_17
+          
+          chosen = candidates_for_selection[0] if len(candidates_for_selection) == 1 else None
+          if chosen:
+              tester_id = chosen["tester"]["id"]
+              tester_groups = chosen["groups"]
+              candidates = [
+                  g for g in tester_groups
+                  if g["id"] in prior_ids and g["id"] not in bg_ids
+              ]
+              print("Zugeordneter Tester eindeutig bestimmt.")
+              print("Passende, nur bei Build 13 vorhandene Gruppen:",
+                    [g.get("attributes", {}).get("name") for g in candidates])
+          else:
+              print("ACHTUNG: Tester nicht eindeutig der BLiTZ-App zuzuordnen. "
+                    "Aus Sicherheitsgruenden keine automatische Aenderung.")
+          
+          if ACTION != "diagnose" and not chosen:
+              sys.exit("Keine eindeutige Testerzuordnung. Kein API-Schreibzugriff ausgefuehrt.")
           if ACTION == "diagnose":
               print("DIAGNOSE BEENDET: keine Tester-/Gruppenänderungen vorgenommen.")
           elif ACTION == "assign-individual":
