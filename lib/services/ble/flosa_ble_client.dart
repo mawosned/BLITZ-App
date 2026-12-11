@@ -14,6 +14,13 @@ class BlePilotException implements Exception {
 }
 
 /// One selected peripheral, one in-flight request. No guessed write splitting.
+/// Local-only discovery data for a private hardware diagnostic.
+class FlosaScanResult {
+  const FlosaScanResult({required this.candidates, required this.otherDevices,
+    required this.totalSeen, required this.unnamedCount});
+  final List<DiscoveredDevice> candidates, otherDevices;
+  final int totalSeen, unnamedCount;
+}
 class FlosaBleClient {
   final FlutterReactiveBle _ble = FlutterReactiveBle();
   StreamSubscription<DiscoveredDevice>? _scan;
@@ -31,7 +38,7 @@ class FlosaBleClient {
        defaultTargetPlatform == TargetPlatform.iOS);
   bool get connected => _connected && _characteristic != null;
   static bool deviceName(String name) =>
-      RegExp(r'^ble_ks[0-9]{13}$', caseSensitive: false).hasMatch(name);
+      RegExp(r'^ble_(?:ks|yt)[0-9]{13}$', caseSensitive: false).hasMatch(name);
   static bool uuidMatches(String uuid, String prefix) {
     final value = uuid.toLowerCase();
     return value == prefix || value.startsWith(prefix) ||
@@ -55,34 +62,56 @@ class FlosaBleClient {
       throw const BlePilotException('Bluetooth einschalten und Berechtigungen prüfen.');
     }
   }
-  Future<List<DiscoveredDevice>> scan() async {
+  static bool candidate(DiscoveredDevice device) {
+    final name = device.name.trim().toLowerCase();
+    return deviceName(name) || name.startsWith('ble_ks') ||
+        name.startsWith('ble_yt') ||
+        device.serviceUuids.any((id) => uuidMatches(id.toString(), 'ffe0'));
+  }
+
+  Future<FlosaScanResult> scan() async {
     await disconnect();
     final gen = _generation;
     await _permissions();
-    if (gen != _generation) return [];
+    if (gen != _generation) return const FlosaScanResult(candidates: [], otherDevices: [], totalSeen: 0, unnamedCount: 0);
     final found = <String, DiscoveredDevice>{};
     final done = Completer<void>();
-    final timer = Timer(const Duration(seconds: 6), () {
+    final timer = Timer(const Duration(seconds: 12), () {
       if (!done.isCompleted) done.complete();
     });
     try {
       _scan = _ble.scanForDevices(withServices: [],
         scanMode: ScanMode.lowLatency).listen((device) {
-          if (gen == _generation && deviceName(device.name)) found[device.id] = device;
+          if (gen == _generation) {
+            final previous = found[device.id];
+            // The local name can become available on a later advertisement.
+            if (previous == null || device.name.isNotEmpty || previous.name.isEmpty) {
+              found[device.id] = device;
+            }
+          }
         }, onError: (Object _) {
           if (!done.isCompleted) done.completeError(
             const BlePilotException('Bluetooth-Suche fehlgeschlagen.'));
         });
       await done.future;
-      return found.values.toList()..sort((a, b) => b.rssi.compareTo(a.rssi));
+      final all = found.values.toList()..sort((a, b) => b.rssi.compareTo(a.rssi));
+      return FlosaScanResult(
+        candidates: all.where(candidate).toList(),
+        otherDevices: all.where((device) => !candidate(device)).toList(),
+        totalSeen: all.length,
+        unnamedCount: all.where((device) => device.name.trim().isEmpty).length,
+      );
     } finally {
       timer.cancel();
       await _scan?.cancel();
       _scan = null;
     }
   }
-  Future<void> connect(DiscoveredDevice device) async {
-    if (!deviceName(device.name)) throw const BlePilotException('Nicht unterstütztes Gerät.');
+  Future<void> connect(DiscoveredDevice device, {bool allowDiagnosticCandidate = false}) async {
+    if (!candidate(device) && !allowDiagnosticCandidate) {
+      throw const BlePilotException('Nicht unterstütztes Gerät.');
+    }
+    // Before allowing any read/write, FFE0/FFE1 is validated below.
     await disconnect();
     final gen = _generation;
     await _permissions();
