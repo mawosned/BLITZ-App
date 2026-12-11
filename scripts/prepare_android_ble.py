@@ -26,4 +26,12 @@ for permission, attrs in spec.items():
     for k, v in attrs.items():
         elem.set("{" + ns + "}" + k, v)
 tree.write(path, encoding="utf-8", xml_declaration=True)
+# The installed BLE dependency requires Android compileSdk 37+.
+gradle = Path("android/app/build.gradle.kts")
+if gradle.exists():
+    content = gradle.read_text()
+    original = "compileSdk = flutter.compileSdkVersion"
+    if original not in content and "compileSdk = 37" not in content:
+        raise SystemExit("Cannot set Android compileSdk in generated Runner")
+    gradle.write_text(content.replace(original, "compileSdk = 37"))
 print("Android foreground BLE permissions configured.")
