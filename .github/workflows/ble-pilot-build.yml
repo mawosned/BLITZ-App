@@ -25,6 +25,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: flutter create . --project-name blitz_app --platforms=android
+      - name: Install Android SDK 37 for BLE dependency
+        run: |
+          echo "y" | sdkmanager "platforms;android-37"
       - run: python3 scripts/prepare_android_ble.py
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
