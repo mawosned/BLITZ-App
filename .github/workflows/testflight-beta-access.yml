@@ -153,7 +153,14 @@ jobs:
           if not testers:
               sys.exit("Kein existierender Tester gefunden. Keine Aenderung.")
           
-          build_groups = list_all(f"/v1/builds/{build_id}/betaGroups", {"limit": 200})
+          # Apple explicitly disallows GET /v1/builds/{id}/betaGroups (GET_RELATED).
+          # Resolve groups through documented app->betaGroups and betaGroups->builds endpoints.
+          app_groups = list_all(f"/v1/apps/{app_id}/betaGroups", {"limit": 200})
+          group_build_ids = {}
+          for group in app_groups:
+              group_builds = list_all(f"/v1/betaGroups/{group['id']}/builds", {"limit": 200})
+              group_build_ids[group["id"]] = {b["id"] for b in group_builds}
+          build_groups = [g for g in app_groups if build_id in group_build_ids[g["id"]]]
           existing_individuals = list_all(f"/v1/builds/{build_id}/individualTesters", {"limit": 200})
           bg_ids = {g["id"] for g in build_groups}
           individual_ids = {t["id"] for t in existing_individuals}
@@ -163,7 +170,7 @@ jobs:
           prior_groups = []
           prior_individual_ids = set()
           if len(prior) == 1:
-              prior_groups = list_all(f"/v1/builds/{prior[0]['id']}/betaGroups", {"limit": 200})
+              prior_groups = [g for g in app_groups if prior[0]["id"] in group_build_ids[g["id"]]]
               prior_individuals = list_all(f"/v1/builds/{prior[0]['id']}/individualTesters", {"limit": 200})
               prior_individual_ids = {t["id"] for t in prior_individuals}
           prior_ids = {x["id"] for x in prior_groups}
@@ -246,8 +253,8 @@ jobs:
                       method="POST",
                       body={"data": [{"type": "betaGroups", "id": group["id"]}]})
               print("APPLE API: Gruppenzuordnung angenommen.")
-              verified = list_all(f"/v1/builds/{build_id}/betaGroups", {"limit": 200})
-              if group["id"] not in {g["id"] for g in verified}:
+              verified = list_all(f"/v1/betaGroups/{group['id']}/builds", {"limit": 200})
+              if build_id not in {b["id"] for b in verified}:
                   sys.exit("API-Aufruf angenommen, aber Gruppe nach erneuter Abfrage nicht vorhanden.")
               print("ERFOLG: Build 17 ist jetzt für diese bestehende Gruppe freigegeben.")
           else:
