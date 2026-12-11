@@ -23,7 +23,7 @@ permissions:
 jobs:
   upload:
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     environment: testflight
     timeout-minutes: 60
     env:
