@@ -6,6 +6,7 @@ import '../services/ble/flosa_ble_client.dart';
 import '../services/ble/flosa_protocol.dart';
 import '../services/ble/offline_setup_code.dart';
 import '../ui/brand.dart';
+import '../services/consumer_api.dart';
 
 /// Local commissioning only. No fake cloud registration or dashboard success.
 class BleProvisioningScreen extends StatefulWidget {
@@ -15,6 +16,59 @@ class BleProvisioningScreen extends StatefulWidget {
   State<BleProvisioningScreen> createState() => _BleProvisioningScreenState();
 }
 class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
+  final consumer = ConsumerApi();
+  final activation = TextEditingController();
+  String? completedCharger;
+  String? recoveryCode;
+  Future<void> commission() async {
+    final name = device?.name ?? '';
+    if (!name.toLowerCase().startsWith('ble_') || name.length <= 4) {
+      throw StateError('Seriennummer fehlt');
+    }
+    final serial = name.substring(4);
+    final proof = await consumer.commissioningProof(serial);
+    if (!mounted) return;
+    setState(() => status = 'Wallbox bei ChargeVisor registrieren …');
+    final plan = await consumer.start(serial, activation.text.trim(), proof);
+    final id = plan['provisioningId'] as String;
+    final ocpp = plan['ocpp'] as Map<String, dynamic>;
+    final settings = OcppBleConfig(host: ocpp['host'] as String,
+      port: ocpp['port'] as int, path: ocpp['path'] as String,
+      user: ocpp['username'] as String, password: ocpp['password'] as String,
+      wss: ocpp['wss'] == true);
+    if (!settings.wss) throw StateError('WSS erforderlich');
+    if (!mounted) return;
+    setState(() => status = 'OCPP-Konfiguration übertragen …');
+    var state = await consumer.status(id, proof);
+    if (state['status'] != 'boot_verified' && state['status'] != 'completed') {
+      if (!await client.verifyOcpp(protocol(), settings)) {
+        await client.writeOcpp(protocol(), settings);
+        if (!await client.verifyOcpp(protocol(), settings)) {
+          throw StateError('OCPP-Konfiguration nicht bestätigt');
+        }
+      }
+      if (!mounted) return;
+      setState(() => status = 'Warte auf ChargeVisor BootNotification …');
+      for (var attempt = 0; attempt < 30 && mounted; attempt++) {
+        state = await consumer.status(id, proof);
+        if (state['status'] == 'boot_verified' || state['status'] == 'completed') break;
+        await Future<void>.delayed(const Duration(seconds: 2));
+      }
+    }
+    if (!mounted) return;
+    if (state['status'] != 'boot_verified' && state['status'] != 'completed') {
+      setState(() => status = 'Noch keine bestätigte Cloud-Verbindung. Einrichtung erneut fortsetzen.');
+      return;
+    }
+    final result = await consumer.complete(id, proof);
+    if (result['status'] != 'completed') throw StateError('Aktivierung nicht abgeschlossen');
+    if (!mounted) return;
+    setState(() {
+      completedCharger = result['chargerId'] as String;
+      recoveryCode = result['recoveryCode'] as String;
+      status = 'Wallbox mit ChargeVisor verbunden und aktiviert.';
+    });
+  }
   FlosaBleClient? _client;
   FlosaBleClient get client {
     if (_client == null) {
@@ -94,6 +148,8 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
     for (final field in [keyInput, ssid, wifiPassword, host, port, path, user, password]) {
       field.dispose();
     }
+    activation.dispose();
+    consumer.dispose();
     super.dispose();
   }
   Widget field(TextEditingController controller, String label,
@@ -354,6 +410,15 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                 if (wifiWritten && (network!.type != 1 || network!.ssid != ssid.text))
                   const Text('WLAN-Name stimmt noch nicht überein.'),
               ])),
+            const Divider(),
+            const BHeading('ChargeVisor verbinden', subtitle: 'Automatische OCPP-Einrichtung'),
+            field(activation, 'Individueller Aktivierungscode', secret: true),
+            action('Automatisch verbinden', commission,
+              enabled: canRead && network != null && activation.text.trim().isNotEmpty && completedCharger == null),
+            if (completedCharger != null) ...[
+              const BNotice('Wallbox aktiviert. Bewahre den Wiederherstellungscode außerhalb des Smartphones sicher auf.'),
+              SelectableText(recoveryCode ?? ''),
+            ],
             const Divider(),
             const BHeading('OCPP-Testverbindung', subtitle: 'Manuell provisionierte Teststation'),
             const BNotice('Nur individuell erstellte Testzugangsdaten verwenden. '
