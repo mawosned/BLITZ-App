@@ -297,7 +297,8 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
               BCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Verbindungsart: ' + (switch (network!.type) {
                   0 => 'Ethernet', 1 => 'WLAN', 2 => '4G', _ => 'Unbekannt'})),
-                Text('Gerätemeldung: ' + (network!.online ? 'Online' : 'Nicht online')),
+                Text('Flosa-Statuscode: ' + (network!.onlineCode?.toString() ?? 'unbekannt')),
+                const Text('Der Statuscode ist noch nicht als WLAN- oder Cloud-Status verifiziert. Die WLAN-Verbindung im Router prüfen.'),
                 if (network!.type == 1) Text('SSID: ' + network!.ssid),
                 if (network!.type == 0) Text('IP: ' + network!.lanIp),
                 if (network!.type == 2) Text('LTE RSSI: ' + (network!.lteRssi?.toString() ?? 'unbekannt')),
