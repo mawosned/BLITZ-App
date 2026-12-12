@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -7,13 +8,15 @@ class ConsumerApiException implements Exception {
   ConsumerApiException(this.status, [this.code]);
   final String? code;
   String get message => switch (code) {
-    'POSSESSION_REQUIRED' => 'ChargeVisor erkennt Seriennummer und Aktivierungscode nicht. Registrierung prüfen.',
+    'POSSESSION_REQUIRED' => 'Gerätefreigabe fehlt oder die Box ist bereits zugeordnet. Seriennummer und Gerätezugang prüfen.',
+    'INVENTORY_UNAVAILABLE' => 'ChargeVisor kann die Geräteliste nicht lesen.',
+    'ALREADY_REGISTERED' => 'Seriennummer bereits vergeben. Bestehende Zuordnung prüfen.',
     'ACTIVATION_IN_PROGRESS' => 'Einrichtung läuft bereits. Am ursprünglichen Smartphone fortsetzen.',
     'WSS_NOT_CONFIGURED' => 'Bei ChargeVisor fehlt die sichere OCPP-Adresse.',
     'BOOT_REQUIRED' => 'Wallbox nicht mehr online. OCPP-Anmeldung erneut prüfen.',
     _ => switch (status) {
       401 => 'ChargeVisor-Anmeldung abgelaufen. Zugang prüfen.',
-      410 => 'Einrichtung abgelaufen. Mit dem Aktivierungscode neu starten.',
+      410 => 'Einrichtung abgelaufen. Automatisch verbinden erneut wählen.',
       429 => 'Zu viele Anfragen. Bitte eine Minute warten.',
       _ => 'ChargeVisor meldet HTTP $status. Verbindung und Einrichtung prüfen.',
     },
@@ -127,10 +130,21 @@ class ConsumerApi {
     }
   }
 
-  Future<Map<String, dynamic>> start(String serial, String activation,
+  Future<String> phoneFingerprint(String serial) async =>
+      sha256.convert(utf8.encode(await commissioningProof(serial))).toString();
+
+  static String deviceProof(String serial, String deviceKey, String proof) {
+    final verifier = Hmac(sha256, utf8.encode(deviceKey))
+        .convert(utf8.encode('blitz-device-v1/$serial'));
+    final mac = Hmac(sha256, verifier.bytes)
+        .convert(utf8.encode('blitz-start-v1/$serial/$proof'));
+    return base64UrlEncode(mac.bytes).replaceAll('=', '');
+  }
+
+  Future<Map<String, dynamic>> start(String serial, String deviceKey,
       String proof) async {
     final existing = await session();
-    final body = {'serialNumber': serial, 'activationCode': activation,
+    final body = {'serialNumber': serial, 'deviceProof': deviceProof(serial, deviceKey, proof),
         'provisioningSecret': proof};
     return existing == null
         ? request('POST', 'provisioning/start', body: body)
@@ -148,15 +162,6 @@ class ConsumerApi {
     return result;
   }
 
-  Future<String?> registration(String serial) =>
-      _storage.read(key: 'consumer_registration_$serial');
-
-  Future<void> saveRegistration(String serial, String value) =>
-      _storage.write(key: 'consumer_registration_$serial', value: value);
-
-  Future<void> clearRegistration(String serial) =>
-      _storage.delete(key: 'consumer_registration_$serial');
-
   Future<String?> pendingId(String serial) =>
       _storage.read(key: 'consumer_id_$serial');
 
@@ -164,7 +169,6 @@ class ConsumerApi {
       _storage.write(key: 'consumer_id_$serial', value: id);
 
   Future<void> clearProof(String serial) async {
-    await _storage.delete(key: 'consumer_registration_$serial');
     await _storage.delete(key: 'consumer_id_$serial');
     await _storage.delete(key: 'consumer_pending_$serial');
   }

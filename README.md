@@ -2,7 +2,9 @@
 
 Native Flutter application for BLITZ EV charging stations.
 
-**Status:** existing UI and separate staging controls; real local BLE commissioning pilot is available only in explicitly enabled builds. No production Flosa validation or ChargeVisor Consumer API yet. See [BLE pilot](docs/BLE_PILOT.md).
+**Status**
+
+The internal consumer-pilot supports account-free commissioning with the ChargeVisor BLE inventory contract. Deployment and physical Flosa qualification are pending. See [BLE pilot](docs/BLE_PILOT.md).
 
 Design reference: `blitz-APP.pptx` (provided by owner).
 

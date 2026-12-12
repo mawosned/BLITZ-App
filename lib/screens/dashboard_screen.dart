@@ -75,13 +75,16 @@ class _DashboardScreenState extends State<DashboardScreen>
     final seconds = useCurrent ? store.chargingElapsedSeconds
         : (recent?.durationMinutes ?? 0) * 60;
     final energy = useCurrent ? store.chargingEnergyKwh : (recent?.kwh ?? 0);
-    final elapsed = Duration(seconds: seconds);
+    final elapsed = Duration(seconds: store.liveMode ? store.liveDurationSeconds ?? 0 : seconds);
+    final pilot = store.liveMode && BlitzBuildConfig.blePilot;
+    final adjustable = current.maxAmps > 6 && (!pilot || store.liveTransactionOpen);
     final elapsedText = [
       elapsed.inHours.toString().padLeft(2, '0'),
       (elapsed.inMinutes % 60).toString().padLeft(2, '0'),
       (elapsed.inSeconds % 60).toString().padLeft(2, '0'),
     ].join(':');
-    final energyText = store.liveMode ? '—'
+    final energyText = store.liveMode
+        ? (store.liveEnergyKwh?.toStringAsFixed(2).replaceAll('.', ',') ?? '—')
         : energy.toStringAsFixed(2).replaceAll('.', ',');
     final activeSchedules = store.schedules.where((s) => s.enabled).toList();
     return ListView(
@@ -216,7 +219,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   child: StatLabel('Geladen', energyText, unit: ' kWh'))),
                 Container(width: 1, height: 53, color: BlitzStyle.line(context)),
                 Expanded(child: Padding(padding: const EdgeInsets.all(12),
-                  child: StatLabel('Dauer', store.liveMode ? '—' : elapsedText))),
+                  child: StatLabel('Dauer', store.liveMode && store.liveDurationSeconds == null ? '—' : elapsedText))),
                 Container(width: 1, height: 53, color: BlitzStyle.line(context)),
                 Expanded(child: Padding(padding: const EdgeInsets.all(12),
                   child: StatLabel('Sollstrom',
@@ -265,7 +268,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   : (store.charging ? 'Laden stoppen' : 'Laden starten'),
                 icon: (store.liveMode ? store.liveTransactionOpen : store.charging)
                     ? Icons.stop : Icons.play_arrow,
-                onPressed: !current.online || store.liveCommandBusy ||
+                onPressed: !current.online || store.liveCommandBusy || store.liveCurrentBusy ||
                     (store.liveMode && (store.liveError != null || !BlitzBuildConfig.liveControlsEnabled))
                   ? null
                   : store.liveMode ? runLiveCommand : store.toggleCharging,
@@ -285,7 +288,9 @@ class _DashboardScreenState extends State<DashboardScreen>
         const SizedBox(height: 14),
         if (store.liveMode)
           BNotice(BlitzBuildConfig.liveControlsEnabled
-            ? 'LIVE: OCPP Start/Stop und Ladestrom (6–16 A) für laufende oder zukünftige Ladevorgänge.'
+            ? pilot
+              ? 'ChargeVisor prüft die freigegebenen Funktionen der Wallbox vor jedem Befehl.'
+              : 'LIVE: OCPP Start/Stop und Ladestrom (6–16 A) für laufende oder zukünftige Ladevorgänge.'
             : 'LIVE / NUR LESEN: Echte Verbindungs- und Messdaten werden angezeigt. Fernstart, Fernstopp und Ladestromregelung sind deaktiviert.'),
         if (!store.liveMode || BlitzBuildConfig.liveControlsEnabled) ...[
         BCard(child: Column(children: [
@@ -296,7 +301,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               Text('6 A – ' + current.maxAmps.toString() + ' A',
                 style: TextStyle(color: BlitzStyle.muted(context), fontSize: 10)),
             ])),
-            Text((store.liveMode ? store.liveSelectedAmps : store.currentAmps).toString(), style: const TextStyle(
+            Text((store.liveMode ? store.liveSelectedAmps.clamp(6, current.maxAmps) : store.currentAmps).toString(), style: const TextStyle(
               fontSize: 26, fontWeight: FontWeight.w800)),
             const SizedBox(width: 4),
             const Text('A', style: TextStyle(fontSize: 11)),
@@ -304,7 +309,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           Align(alignment: Alignment.centerRight,
             child: Text(store.liveMode
                 ? (store.liveRequestedAmps == null
-                    ? 'Live: Stromwert auswählen und Slider loslassen'
+                    ? (adjustable ? 'Stromwert auswählen und Regler loslassen' : 'Stromregler derzeit gesperrt')
                     : '${store.liveRequestedAmps} A von OCPP angenommen, nicht gemessen')
                 : '${store.currentAmps} A eingestellt · keine OCPP-Bestätigung (Demo)',
               style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context)))),
@@ -318,15 +323,15 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
             child: Slider(
               min: 6, max: current.maxAmps.toDouble(),
-              divisions: current.maxAmps - 6,
-              value: (store.liveMode ? store.liveSelectedAmps : store.currentAmps)
+              divisions: current.maxAmps > 6 ? current.maxAmps - 6 : null,
+              value: (store.liveMode ? store.liveSelectedAmps.clamp(6, current.maxAmps) : store.currentAmps)
                 .clamp(6, current.maxAmps).toDouble(),
               onChanged: store.liveMode
-                ? (current.online && !store.liveCurrentBusy &&
+                ? (adjustable && current.online && !store.liveCurrentBusy &&
                     !store.liveCommandBusy && store.liveError == null
                     ? store.previewLiveCurrent : null)
                 : store.setCurrent,
-              onChangeEnd: store.liveMode && current.online &&
+              onChangeEnd: store.liveMode && adjustable && current.online && !store.liveCommandBusy &&
                 !store.liveCurrentBusy && store.liveError == null
                 ? (amps) async {
                     try {
@@ -346,7 +351,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             final span = current.maxAmps - 6;
             final usable = (constraints.maxWidth - 48)
                 .clamp(0.0, double.infinity).toDouble();
-            final tenPosition = 24 + usable * (4 / span);
+            final tenPosition = span > 0 ? 24 + usable * (4 / span) : 0.0;
             final labelLeft = (tenPosition - 13).clamp(
               0.0, (constraints.maxWidth - 30)
                   .clamp(0.0, double.infinity)).toDouble();
@@ -365,6 +370,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             Align(alignment: Alignment.centerLeft, child: Text(
               store.liveTransactionOpen
                 ? 'Beim Loslassen: Stromgrenze für laufenden Ladevorgang setzen'
+                : pilot ? 'Die Stromgrenze lässt sich während der Ladung einstellen.'
                 : 'Beim Loslassen: Standardstrom für nächsten Ladevorgang setzen',
               style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context)))),
             if (store.liveMeasuredAmps != null)
@@ -406,7 +412,9 @@ class _DashboardScreenState extends State<DashboardScreen>
         BNotice(store.liveMode
           ? (store.liveError == null
               ? (BlitzBuildConfig.liveControlsEnabled
-                ? 'LIVE: OCPP Start/Stop + Strombegrenzung während und vor der Ladung. *Sollstrom ist ein quittierter OCPP-Wert, keine Messung.'
+                ? pilot
+              ? 'ChargeVisor prüft die freigegebenen Funktionen der Wallbox vor jedem Befehl.'
+              : 'LIVE: OCPP Start/Stop + Strombegrenzung während und vor der Ladung. *Sollstrom ist ein quittierter OCPP-Wert, keine Messung.'
                 : 'LIVE: Echte Lumina, nur Lesemodus. Eine offene OCPP-Transaktion ist kein Nachweis von Stromfluss.')
               : 'Verbindung gestört: ${store.liveError}. Angezeigte Serverdaten können veraltet sein.')
           : 'Simulierte Wallbox-Daten – keine Verbindung zu echter Hardware.'),

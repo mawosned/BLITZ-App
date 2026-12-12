@@ -10,7 +10,7 @@ class Commissioning {
 
   Future<Map<String, dynamic>?> connect({
     required String serial,
-    required Future<String> Function()? register,
+    required String? deviceKey,
     required Future<bool> Function(OcppBleConfig) matches,
     required Future<void> Function(OcppBleConfig) write,
     required bool Function() active,
@@ -30,7 +30,7 @@ class Commissioning {
       if (state != null && _verified(state)) return api.complete(previous, proof);
     }
     if (!active()) return null;
-    if (register == null) {
+    if (deviceKey == null) {
       report(
         previous == null
             ? 'Noch keine Einrichtung auf diesem Gerät gestartet.'
@@ -38,24 +38,9 @@ class Commissioning {
       );
       return null;
     }
-    final saved = await api.registration(serial);
-    if (!active()) return null;
-    final activation = saved ?? await register();
-    if (!active()) return null;
-    if (!RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(activation)) {
-      report('Registrierung nicht bestätigt.');
-      return null;
-    }
-    if (saved == null) await api.saveRegistration(serial, activation);
-    if (!active()) return null;
-    report('OCPP-Zugangsdaten von ChargeVisor abrufen …');
-    final Map<String, dynamic> plan;
-    try {
-      plan = await api.start(serial, activation, proof);
-    } on ConsumerApiException catch (e) {
-      if (e.code == 'POSSESSION_REQUIRED') await api.clearRegistration(serial);
-      rethrow;
-    }
+    if (deviceKey.isEmpty) throw const BlePilotException('Gerätezugang fehlt.');
+    report('Wallbox registrieren und OCPP-Zugangsdaten abrufen …');
+    final plan = await api.start(serial, deviceKey, proof);
     if (!active()) return null;
     final id = plan['provisioningId'] as String;
     final data = plan['ocpp'] as Map<String, dynamic>;

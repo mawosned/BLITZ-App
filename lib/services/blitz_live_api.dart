@@ -6,14 +6,15 @@ import 'consumer_api.dart';
 
 /// Staging only. Short-lived access tokens remain in RAM. A renewable,\n/// revocable-by-password-rotation credential persists in preferences.\n/// Browser preferences are not secure hardware storage; do not use this\n/// mechanism for production customer accounts.
 class BlitzLiveApi {
-  BlitzLiveApi({http.Client? client}) : _client = client ?? http.Client();
+  BlitzLiveApi({http.Client? client, ConsumerApi? consumer})
+      : _client = client ?? http.Client(), _consumer = consumer ?? ConsumerApi();
   static const baseUrl = 'https://walectra-ocpp-staging.onrender.com';
   final http.Client _client;
   String? _token;
   String? _refreshToken;
   static const _refreshKey = 'blitz_staging_refresh_v1';
 
-  final ConsumerApi _consumer = ConsumerApi();
+  final ConsumerApi _consumer;
   bool _consumerConnected = false;
   bool get connected => BlitzBuildConfig.blePilot ? _consumerConnected : _token != null;
 
@@ -36,13 +37,18 @@ class BlitzLiveApi {
       await Future<void>.delayed(const Duration(seconds: 2));
       reply = await _consumer.authorized('GET', 'commands/$commandId');
     }
+    if (reply['status'] == 'timeout' || reply['status'] == 'pending') {
+      throw StateError('OCPP-Ergebnis offen. Vor erneutem Senden den Status prüfen.');
+    }
     return {...reply, 'status': ['accepted', 'confirmed'].contains(reply['status'])
         ? 'Accepted' : reply['status']};
   }
 
   bool _fresh(dynamic value) {
     final at = DateTime.tryParse(value?.toString() ?? '');
-    return at != null && DateTime.now().difference(at).inSeconds <= 120;
+    if (at == null) return false;
+    final age = DateTime.now().difference(at).inMilliseconds;
+    return age >= -30000 && age <= 120000;
   }
 
   Future<dynamic> _consumerGet(String path) async {
@@ -84,7 +90,11 @@ class BlitzLiveApi {
           if (value is num) currents[phase] = value.toDouble();
         }
       }
+      final running = m['online'] == true && m['transactionId'] != null;
       return {'online': m['online'], 'status': m['status'],
+        'session_energy_kwh': running && m['stale'] == false && m['sessionEnergyWh'] is num
+            ? (m['sessionEnergyWh'] as num) / 1000 : null,
+        'duration_seconds': running ? m['durationSeconds'] : null,
         'ocpp_transaction_open': m['transactionId'] != null,
         'measured_power_kw': m['online'] == true && _fresh(m['powerMeasuredAt'])
           && m['powerW'] is num ? (m['powerW'] as num) / 1000 : null,

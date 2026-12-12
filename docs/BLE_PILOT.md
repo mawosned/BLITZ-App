@@ -1,3 +1,15 @@
+# ChargeVisor consumer pilot
+
+Use the TestFlight consumer-pilot build with the compatible BLE inventory backend. Keep the sample idle. Select the BLE device and use its device key. If the router lists an active connection, read network status and skip Wi-Fi writes. An SSID or an undocumented CMD 0 response alone cannot confirm association.
+
+For a sample with a shared or weak key, open **Diagnose für Mustergeräte → Einrichtungskennung anzeigen**. The operator binds this installation fingerprint to the device in the protected ChargeVisor inventory. This value is a hash, never the commissioning secret. A new phone needs a new approval before first activation. Use the recovery process for an already activated device.
+
+**Automatisch verbinden** calls provisioning/start with a device proof. The phone needs no portal account. The app preserves the returned WSS path, checks existing settings, writes at most once per attempt and checks the authenticated boot independently of BLE readback. After interruption use **Verbindungsstatus prüfen** before repeating writes. Save the recovery code privately. Firmware-specific command qualification is still mandatory.
+
+Run the additional consumer tests with `flutter test --dart-define=BLITZ_BLE_PILOT=true --dart-define=BLITZ_LIVE_CONTROLS_ENABLED=true test/commissioning_test.dart test/consumer_controls_test.dart test/flosa_protocol_test.dart`.
+
+## Historical local pilot notes
+
 # BLITZ BLE commissioning pilot (2026-12-06)
 
 Private repository only. Do not publish the confidential vendor document, keys, or traffic.
