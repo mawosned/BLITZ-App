@@ -5,6 +5,7 @@ import '../models/demo_store.dart';
 import '../ui/brand.dart';
 import '../config/build_config.dart';
 import 'ble_provisioning_screen.dart';
+import '../services/ble/offline_setup_code.dart';
 
 /// Guided introduction shown only before a local demo device is paired.
 /// Bluetooth discovery, network provisioning and pairing are simulations.
@@ -26,6 +27,25 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
   Timer? discoveryTimer;
   Timer? pairingTimer;
   bool saving = false;
+  bool scanningCode = false;
+  String? qrError;
+  Future<void> readSetupCode(BarcodeCapture capture) async {
+    if (scanningCode || !mounted || BlitzBuildConfig.demoOnly || !BlitzBuildConfig.blePilot) return;
+    for (final barcode in capture.barcodes) {
+      final raw = barcode.rawValue;
+      if (raw == null) continue;
+      final code = OfflineSetupCode.tryParse(raw);
+      if (code == null) {
+        setState(() => qrError = 'Unbekanntes QR-Format. Bitte Bluetooth-Suche verwenden.');
+        continue;
+      }
+      scanningCode = true;
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => BleProvisioningScreen(setupCode: code)));
+      if (mounted) setState(() { scanningCode = false; step = _SetupStep.choice; });
+      return;
+    }
+  }
 
   @override
   void initState() {
@@ -167,7 +187,7 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
                 else
                   const SizedBox(width: 48),
                 const Spacer(),
-                const DemoPill(tiny: true),
+                if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.blePilot) const DemoPill(tiny: true),
               ]),
             ),
             Expanded(child: SingleChildScrollView(
@@ -178,32 +198,35 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
                     'Deine Wallbox. Deine Energie. Deine Kontrolle.\n'
                     'Verbinde jetzt deine erste BLITZ Wallbox.'),
                   const SizedBox(height: 37),
-                  if (!BlitzBuildConfig.demoOnly) ...[
-                    methodCard(Icons.bluetooth_outlined,
-                      'Offline über Bluetooth',
-                      'Direkt mit deiner Wallbox verbinden – ohne Cloud.',
-                      () { widget.store.setOfflineMode(true); }),
-                    const SizedBox(height: 13),
-                  ],
-                  if (BlitzBuildConfig.blePilot) ...[
-                    methodCard(Icons.bluetooth_connected,
-                      'Echte Wallbox einrichten',
-                      'Bluetooth-Pilot für autorisierte Mustergeräte',
+                  if (!BlitzBuildConfig.demoOnly && BlitzBuildConfig.blePilot) ...[
+                    methodCard(Icons.bluetooth_searching,
+                      'Wallbox über Bluetooth suchen',
+                      'Echte BLITZ Wallbox verbinden und einrichten',
                       () => Navigator.of(context).push(MaterialPageRoute<void>(
                         builder: (_) => const BleProvisioningScreen()))),
                     const SizedBox(height: 13),
+                    methodCard(Icons.qr_code_scanner,
+                      'QR-Code scannen',
+                      'Gerätekennung und Zugangsdaten scannen',
+                      () => setState(() => step = _SetupStep.qr)),
+                    const SizedBox(height: 13),
+                    methodCard(Icons.bluetooth_outlined,
+                      'Offline über Bluetooth',
+                      'Lokaler Zugriff – derzeit eingeschränkter Funktionsumfang',
+                      () { widget.store.setOfflineMode(true); }),
+                  ] else ...[
+                    methodCard(Icons.bluetooth_searching,
+                      'Bluetooth-Demo starten',
+                      'Simulierte Wallbox suchen',
+                      startBluetooth),
+                    const SizedBox(height: 13),
+                    methodCard(Icons.qr_code_scanner,
+                      'QR-Code scannen',
+                      'Demo-Kameravorschau',
+                      () => setState(() => step = _SetupStep.qr)),
                   ],
-                  methodCard(Icons.bluetooth_searching,
-                    BlitzBuildConfig.blePilot ? 'Bluetooth-Demo starten' : 'Über Bluetooth suchen',
-                    'BLITZ Wallboxen in deiner Nähe finden',
-                    startBluetooth),
-                  const SizedBox(height: 13),
-                  methodCard(Icons.qr_code_scanner,
-                    'QR-Code scannen',
-                    'Kamera öffnen und Wallbox-Code scannen',
-                    () => setState(() => step = _SetupStep.qr)),
                   const SizedBox(height: 27),
-                  demoNotice(),
+                  if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.blePilot) demoNotice(),
                 ] else if (step == _SetupStep.bluetooth) ...[
                   const SizedBox(height: 22),
                   header('Wallbox wird gesucht',
@@ -227,7 +250,7 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
                         MobileScanner(
                           // Demo: camera preview is real, no scanned payload
                           // is interpreted, stored or sent to a server.
-                          onDetect: (_) {},
+                          onDetect: readSetupCode,
                           errorBuilder: (context, error) => Container(
                             color: const Color(0xFF101C1E),
                             alignment: Alignment.center,
@@ -252,18 +275,20 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
                         ))),
                       ]))),
                   const SizedBox(height: 16),
-                  const Text('Kameravorschau aktiv · QR-Auswertung folgt mit '
-                    'dem echten Geräteprotokoll',
+                  Text(BlitzBuildConfig.demoOnly || !BlitzBuildConfig.blePilot
+                    ? 'Demo-Kameravorschau'
+                    : qrError ?? 'Walectra-Test-Einrichtungscode scannen. Herstellerformat noch nicht bestätigt.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 10, height: 1.5)),
+                    style: const TextStyle(fontSize: 10, height: 1.5)),
                   const SizedBox(height: 21),
                   SizedBox(width: double.infinity,
                     child: BButton(
-                      label: 'Demo-Wallbox ohne QR-Code verwenden',
-                      icon: Icons.bolt,
-                      onPressed: () => setState(() => step = _SetupStep.found))),
+                      label: BlitzBuildConfig.demoOnly || !BlitzBuildConfig.blePilot
+                        ? 'Demo-Wallbox ohne QR-Code verwenden' : 'Zur Bluetooth-Suche',
+                      icon: Icons.bluetooth_searching,
+                      onPressed: () => setState(() => step = BlitzBuildConfig.demoOnly || !BlitzBuildConfig.blePilot ? _SetupStep.found : _SetupStep.choice))),
                   const SizedBox(height: 16),
-                  demoNotice(),
+                  if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.blePilot) demoNotice(),
                 ] else if (step == _SetupStep.found) ...[
                   const SizedBox(height: 27),
                   header('BLITZ gefunden!',
