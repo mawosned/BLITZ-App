@@ -3,6 +3,13 @@ import 'dart:math';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+class ConsumerApiException implements Exception {
+  ConsumerApiException(this.status);
+  final int status;
+  @override
+  String toString() => 'Consumer API: HTTP $status';
+}
+
 class ConsumerApi {
   ConsumerApi({http.Client? client, FlutterSecureStorage? storage})
       : _client = client ?? http.Client(),
@@ -29,7 +36,7 @@ class ConsumerApi {
     final response = await http.Response.fromStream(await _client.send(req))
         .timeout(const Duration(seconds: 40));
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError('Consumer API: HTTP ${response.statusCode}');
+      throw ConsumerApiException(response.statusCode);
     }
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
@@ -56,6 +63,46 @@ class ConsumerApi {
       'accessToken': data['accessToken'], 'refreshToken': data['refreshToken'],
       'installationId': data['installationId'],
     }));
+  }
+
+  static Future<void>? _refreshing;
+  Future<void> refresh(String previous) async {
+    if (_refreshing != null) return _refreshing!;
+    final task = _rotate(previous);
+    _refreshing = task;
+    try { await task; } finally { _refreshing = null; }
+  }
+
+  Future<void> _rotate(String previous) async {
+    final current = await session();
+    if (current == null) throw StateError('Keine Consumer-Anmeldung');
+    if (current['accessToken'] != previous) return;
+    await saveSession(await request('POST', 'auth/refresh',
+      body: {'refreshToken': current['refreshToken']}));
+  }
+
+  Future<Map<String, dynamic>> authorized(String method, String path,
+      {Map<String, dynamic>? body, String? operation}) async {
+    final current = await session();
+    if (current == null) throw StateError('Wallbox zuerst einrichten');
+    final token = current['accessToken'] as String;
+    try {
+      return await request(method, path, bearer: token,
+        body: body, operation: operation);
+    } on ConsumerApiException catch (e) {
+      if (e.status != 401) rethrow;
+      await refresh(token);
+      final renewed = await session();
+      return request(method, path, bearer: renewed!['accessToken'] as String,
+        body: body, operation: operation);
+    }
+  }
+
+  Future<void> logout() async {
+    if (await session() != null) {
+      await authorized('POST', 'auth/logout');
+      await _storage.delete(key: 'consumer_session_v1');
+    }
   }
 
   Future<Map<String, dynamic>> start(String serial, String activation,
