@@ -312,7 +312,8 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
             Text('Verbindungsart: ${switch (_network!.type) {
               0 => 'Ethernet', 1 => 'WLAN', 2 => '4G', _ => 'Nicht bekannt'
             }}'),
-            Text('Gerätemeldung: ${_network!.online ? 'Netzwerk online' : 'Netzwerk offline'}'),
+            Text('Flosa-Statuscode: ${_network!.onlineCode?.toString() ?? 'unbekannt'} (Bedeutung nicht verifiziert)'),
+            const Text('Der BLE-Statuscode beweist weder WLAN- noch Cloud-Erreichbarkeit.'),
             if (_network!.ssid.isNotEmpty) Text('WLAN: ${_network!.ssid}'),
             if (_network!.lanIp.isNotEmpty) Text('LAN-IP: ${_network!.lanIp}'),
           ],
