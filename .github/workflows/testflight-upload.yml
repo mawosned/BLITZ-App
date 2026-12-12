@@ -1,13 +1,13 @@
 name: Publish BLITZ to TestFlight (manual)
 
-# Demo is the default. The optional live-readonly build can access staging
-# only after server-side operator authentication and allowlist authorization.
-# Neither variant includes physical remote-command capability.
+# Demo is the default. Consumer-pilot explicitly includes local BLE and
+# authenticated live ChargeVisor features; backend operator allowlisting and
+# confirmation gates continue to apply.
 on:
   workflow_dispatch:
     inputs:
       app_mode:
-        description: 'demo, live-readonly, live-control (owner pilot ONLY)'
+        description: 'demo, live-readonly, live-control, ble-pilot, consumer-pilot'
         required: true
         type: choice
         default: demo
@@ -16,6 +16,7 @@ on:
           - live-readonly
           - live-control
           - ble-pilot
+          - consumer-pilot
 
 permissions:
   contents: read
@@ -181,6 +182,12 @@ jobs:
           set -euo pipefail
           BLE_PILOT=false
           case "$BLITZ_APP_MODE" in
+            consumer-pilot)
+              DEMO_ONLY=false
+              CONTROLS_ENABLED=true
+              BLE_PILOT=true
+              echo "BLITZ owner consumer pilot: local Bluetooth + authenticated ChargeVisor online controls."
+              ;;
             ble-pilot)
               DEMO_ONLY=true
               CONTROLS_ENABLED=false
@@ -203,7 +210,7 @@ jobs:
               echo "BLITZ TestFlight: LIVE CONTROL PILOT. Authentication + backend allowlist + explicit confirmations required."
               ;;
             *)
-              echo "::error title=Unknown build mode::Only demo, live-readonly or live-control allowed"
+              echo "::error title=Unknown build mode::Only demo, live-readonly, live-control, ble-pilot or consumer-pilot allowed"
               exit 1
               ;;
           esac
