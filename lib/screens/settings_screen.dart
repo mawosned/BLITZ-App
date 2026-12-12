@@ -161,11 +161,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
     padding: const EdgeInsets.fromLTRB(7, 14, 7, 30), children: [
       const BHeading('Einstellungen'),
       const SizedBox(height: 14),
+      BCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Betriebsart', style: TextStyle(
+          fontSize: 13, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 9),
+        BSegment(labels: const ['Online', 'Offline'],
+          selected: widget.store.offlineMode ? 1 : 0,
+          onSelected: (index) => widget.store.setOfflineMode(index == 1)),
+        const SizedBox(height: 9),
+        Text(widget.store.offlineMode
+          ? 'Direkte Bluetooth-Verbindung ohne Internet. Keine Anfrage an Flosa oder ChargeVisor.'
+          : 'Online über das Walectra-/ChargeVisor-Backend. Steuerung und Verlauf aus echten OCPP-Daten.',
+          style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context))),
+        if (widget.store.offlineMode) ...[
+          const SizedBox(height: 8),
+          const BNotice('Offline-Verlauf enthält aktuell nur zuvor online '
+            'synchronisierte Ladevorgänge. Gespeicherte Ladesessions aus der '
+            'Wallbox selbst können wir erst nach Freigabe der BLE-Befehle durch Flosa auslesen.'),
+        ],
+      ])),
+      const SizedBox(height: 11),
       if (BlitzBuildConfig.demoOnly) ...[
         const BNotice('TESTFLIGHT-DEMO · Alle Wallboxen, RFID-Karten und Ladevorgänge sind simuliert. Es werden keine Befehle an echte Hardware gesendet.'),
         const SizedBox(height: 11),
       ] else ...[
-      BCard(glow: widget.store.liveMode, child: Column(
+      if (!widget.store.offlineMode) BCard(glow: widget.store.liveMode, child: Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Walectra-Testserver', style: TextStyle(
             fontSize: 13, fontWeight: FontWeight.w800)),
