@@ -24,6 +24,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
   BleNetworkStatus? _network;
   Map<String, String>? _ocpp;
   bool _busy = false, _showScanner = false, _qrInProgress = false;
+  bool _verifiedBle = false;
   String _message = 'Bereit für eine lokale Bluetooth-Verbindung.';
   bool _error = false;
 
@@ -85,6 +86,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
     final code = _code;
     _network = null;
     _ocpp = null;
+    _verifiedBle = false;
     _nearby = [];
     setState(() => _message = 'Suche deine Wallbox über Bluetooth …');
     final result = await _client.scan();
@@ -111,6 +113,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
     final network = await _client.network(FlosaProtocol(key: code.bleKey));
     if (mounted) setState(() {
       _network = network;
+      _verifiedBle = true;
       _message = 'Lokale Bluetooth-Kommunikation bestätigt.';
     });
   });
@@ -118,6 +121,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
   Future<void> _connectSelected(DiscoveredDevice device) => _run(() async {
     _network = null;
     _ocpp = null;
+    _verifiedBle = false;
     await _client.connect(device);
     if (!mounted) return;
     setState(() => _message = _code == null
@@ -128,6 +132,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
       final network = await _client.network(FlosaProtocol(key: code.bleKey));
       if (mounted) setState(() {
         _network = network;
+        _verifiedBle = true;
         _message = 'Lokale Bluetooth-Kommunikation bestätigt.';
       });
     }
@@ -139,6 +144,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
     final network = await _client.network(FlosaProtocol(key: code.bleKey));
     if (mounted) setState(() {
       _network = network;
+      _verifiedBle = true;
       _message = 'Aktueller Netzwerkstatus lokal gelesen.';
     });
   });
@@ -147,7 +153,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
     final code = _code;
     final name = _ssid.text.trim();
     if (code == null || name.isEmpty) return;
-    if (!_client.connected || _network == null) {
+    if (!_client.connected || !_verifiedBle) {
       throw const BlePilotException('Zuerst den lokalen Gerätezugriff bestätigen.');
     }
     final allowed = await showDialog<bool>(
@@ -210,6 +216,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
           _nearby = [];
           _network = null;
           _ocpp = null;
+          _verifiedBle = false;
           _message = 'Einrichtungscode sicher gespeichert. Verbinde Wallbox …';
         });
         await _scanAndConnect();
@@ -229,6 +236,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
     if (!mounted) return;
     setState(() {
       _code = null; _network = null; _ocpp = null; _nearby = [];
+      _verifiedBle = false;
       _message = 'Gerätezugang auf diesem Smartphone gelöscht.';
     });
   });
@@ -243,7 +251,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
   @override
   Widget build(BuildContext context) {
     final connected = _client.connected;
-    final verified = connected && _network != null && _code != null;
+    final verified = connected && _verifiedBle && _code != null;
     return ListView(padding: const EdgeInsets.fromLTRB(13, 16, 13, 32),
       children: [
         const BHeading('Offline per Bluetooth',
