@@ -330,7 +330,15 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
             action('Netzwerkstatus auslesen', () async {
               final result = await client.network(protocol());
               final serial = device?.name.toLowerCase().replaceFirst('ble_', '') ?? '';
-              if (RegExp(r'^(ks|yt)[0-9]{13}
+              if (RegExp(r'^(ks|yt)[0-9]{13}$').hasMatch(serial)) {
+                try {
+                  await OfflineSetupCredentials().save(
+                    OfflineSetupCode(serial: serial, bleKey: keyInput.text));
+                } catch (_) {
+                  // Secure storage unavailable; keep the active BLE session.
+                }
+              }
+              if (mounted) setState(() {
                 network = result; status = 'Netzwerkstatus gelesen. Noch kein Cloud-Nachweis.';
               });
             }, enabled: canRead),
