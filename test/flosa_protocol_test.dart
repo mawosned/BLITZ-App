@@ -10,13 +10,22 @@ void main() {
   test('documented four signature vectors', () {
     expect(FlosaProtocol.timestamp(date), '251217162118');
     expect(p.wifi('xq', '12345678', date)['sign'], 'c70222da');
-    expect(p.read(57, date), {'cmd': 57, 'sign': 'f05d13dc'});
-    expect(p.read(36, date), {'cmd': 36, 'sign': '9e19eec6'});
+    expect(p.read(57, date), {'cmd': 57, 't': '251217162118', 'sign': 'f05d13dc'});
+    expect(p.read(36, date), {'cmd': 36, 't': '251217162118', 'sign': '9e19eec6'});
     final c = OcppBleConfig(host: 'iot.karstcom.hk', port: 5786,
       path: 'spark', user: 'ks0117200000001', password: '123456', wss: false);
-    expect(p.ocpp(c, date)['sign'], '0c6c5633');
-    expect(FlosaProtocol(key: '888888', ocppSignatureSpace: false)
-        .ocpp(c, date)['sign'], '3970f6f2');
+    expect(p.ocpp(c, date)['sign'], '3970f6f2');
+    expect(p.ocpp(c, date)['ocpp_ver'], 1);
+    expect(FlosaProtocol(key: '888888', ocppSignatureSpace: true)
+        .ocpp(c, date)['sign'], '0c6c5633');
+  });
+  test('local start command from manufacturer APK (not hardware validated)', () {
+    final message = p.start(1, 'user1', date);
+    expect(message['cmd'], 48);
+    expect(message['connectorId'], 1);
+    expect(message['idTag'], 'user1');
+    expect(message['t'], '251217162118');
+    expect((message['sign'] as String).length, 8);
   });
   test('read compatibility and WSS readback', () {
     expect(FlosaProtocol(key: 'test', includeReadTimestamp: true).read(36, date)['t'],
