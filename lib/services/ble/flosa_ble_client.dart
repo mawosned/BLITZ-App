@@ -13,6 +13,20 @@ class BlePilotException implements Exception {
   String toString() => message;
 }
 
+/// A parsed device reply with a different command number is NOT a lost BLE link.
+/// In particular, Flosa firmware replies cmd=0 to Wi-Fi cmd=7 on the test box;
+/// the vendor PDF only documents cmd=8 as success. Do not silently accept cmd=0.
+class BleUnexpectedReplyException extends BlePilotException {
+  BleUnexpectedReplyException({
+    required this.command,
+    required this.expected,
+    required this.received,
+  }) : super('Befehl $command: Geräteantwort $received statt $expected. '
+         'Die Bedeutung der Antwort ist nicht bestätigt. '
+         'Bluetooth bleibt verbunden; bitte Konfiguration auslesen.');
+  final int command, expected, received;
+}
+
 /// One selected peripheral, one in-flight request. No guessed write splitting.
 /// Local-only discovery data for a private hardware diagnostic.
 class FlosaScanResult {
@@ -206,10 +220,13 @@ class FlosaBleClient {
       _trace('BLE: Antwort cmd=' + (code is int ? code.toString() : '?') +
           (status is int ? ', status=' + status.toString() : '') +
           ', erwartet=' + _expected.toString());
-      if (code == _expected) {
+      if (code is int) {
+        // Wait for the GATT write to finish, even if the notification arrives
+        // first. The caller validates the command; an unexpected device reply
+        // must not force a local Bluetooth disconnect.
         pending.complete(message);
       } else {
-        pending.completeError(const BlePilotException('Unerwartete BLE-Antwort.'));
+        pending.completeError(const BlePilotException('BLE-Antwort ohne Befehlsnummer.'));
       }
     } catch (_) {
       _trace('BLE: Antwortformat ungültig');
@@ -252,9 +269,22 @@ class FlosaBleClient {
           _trace('BLE: cmd=' + cmd + ' GATT-Schreiben bestätigt');
         });
       final result = await Future.wait<dynamic>([response, write], eagerError: true);
+      final reply = result.first as Map<String, dynamic>;
+      if (reply['cmd'] != expected) {
+        _trace('BLE: cmd=' + cmd + ' unerwartete Geräteantwort=' +
+            reply['cmd'].toString() + ', erwartet=' + expected.toString() +
+            '; Bluetooth bleibt verbunden');
+        throw BleUnexpectedReplyException(
+          command: request['cmd'] as int, expected: expected,
+          received: reply['cmd'] as int);
+      }
       _trace('BLE: cmd=' + cmd + ' bestätigt, nach ' +
           DateTime.now().difference(started).inMilliseconds.toString() + ' ms');
-      return result.first as Map<String, dynamic>;
+      return reply;
+    } on BleUnexpectedReplyException {
+      // A valid but undocumented response is not a transport failure.
+      // Let the UI perform an independent read-back on the same connection.
+      rethrow;
     } catch (e) {
       final reason = e is TimeoutException ? 'Zeitüberschreitung'
           : e is BlePilotException ? 'BLE-Antwortfehler' : 'GATT-/Plattformfehler';
