@@ -4,8 +4,8 @@ import 'package:crypto/crypto.dart';
 /// Vendor V1.0 signature format. MD5 signing is NOT encryption.
 /// Never log requests, replies, keys, signatures or passwords.
 class FlosaProtocol {
-  FlosaProtocol({required this.key, this.includeReadTimestamp = false,
-    this.ocppSignatureSpace = true}) {
+  FlosaProtocol({required this.key, this.includeReadTimestamp = true,
+    this.ocppSignatureSpace = false}) {
     if (key.isEmpty) throw ArgumentError('Geräteschlüssel fehlt.');
   }
   final String key;
@@ -22,6 +22,17 @@ class FlosaProtocol {
     final t = timestamp(time);
     return {'cmd': cmd, if (includeReadTimestamp) 't': t,
       'sign': _sign(cmd.toString() + t)};
+  }
+  /// Observed in Flosa's Android application. A command 48 is sent with
+  /// connectorId and idTag; support/acknowledgement on our own hardware is
+  /// not verified. Do not expose this as a consumer control until tested.
+  Map<String, Object> start(int connectorId, String idTag, DateTime time) {
+    if (connectorId < 1 || idTag.isEmpty || idTag.length > 32) {
+      throw ArgumentError('Ungueltige lokale Startparameter.');
+    }
+    final t = timestamp(time);
+    return {'cmd': 48, 'connectorId': connectorId, 'idTag': idTag,
+      't': t, 'sign': _sign('48' + connectorId.toString() + idTag + t)};
   }
   Map<String, Object> wifi(String ssid, String password, DateTime time) {
     if (ssid.isEmpty || utf8.encode(ssid).length > 32) {
@@ -40,7 +51,8 @@ class FlosaProtocol {
         (ocppSignatureSpace ? ' ' : '') + t;
     return {'cmd': 34, 'server': config.host, 'server_port': port,
       'server_path': config.path, 'server_wss': secure, 'server_user': config.user,
-      'server_pwd': config.password, 't': t, 'sign': _sign(source)};
+      'server_pwd': config.password, 'ocpp_ver': config.ocppVersion,
+      't': t, 'sign': _sign(source)};
   }
 }
 
@@ -57,6 +69,8 @@ class OcppBleConfig {
   final String host, path, user, password;
   final int port;
   final bool wss;
+  /// OCPP 1.6 = version 1 in the observed manufacturer BLE protocol.
+  final int ocppVersion = 1;
   bool matches(Map<String, dynamic> response) =>
       response['cmd'] == 37 && response['server'] == host &&
       response['server_port'].toString() == port.toString() &&
