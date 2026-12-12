@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import '../services/ble/flosa_ble_client.dart';
 import '../services/ble/flosa_protocol.dart';
@@ -369,6 +370,36 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
           if (busy) const LinearProgressIndicator(),
           const SizedBox(height: 10),
           BNotice(status, warning: error),
+          const SizedBox(height: 8),
+          ExpansionTile(
+            title: const Text('Bluetooth-Diagnose'),
+            subtitle: const Text('Nur Befehle, Antwortcodes, Dauer und Fehler – ohne Passwörter'),
+            children: [
+              ValueListenableBuilder<List<String>>(
+                valueListenable: client.diagnostics,
+                builder: (context, events, _) => Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    SelectableText(events.isEmpty ? 'Noch keine BLE-Ereignisse.'
+                        : events.join('\n')),
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: events.isEmpty ? null : () async {
+                        await Clipboard.setData(ClipboardData(
+                          text: 'BLITZ BLE Diagnose (ohne Nutzdaten)\n' + events.join('\n')));
+                      },
+                      icon: const Icon(Icons.copy),
+                      label: const Text('Diagnose kopieren'),
+                    ),
+                    TextButton(
+                      onPressed: busy ? null : client.clearDiagnostics,
+                      child: const Text('Diagnose leeren'),
+                    ),
+                  ]),
+                ),
+              ),
+            ],
+          ),
         ])),
     );
   }
