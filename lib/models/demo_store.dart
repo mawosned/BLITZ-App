@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/blitz_live_api.dart';
 import '../config/build_config.dart';
+import '../services/offline_charge_cache.dart';
 
 class BlitzCharger {
   BlitzCharger({required this.id, required this.name, required this.model,
@@ -68,6 +69,10 @@ class ChargingPoint {
 
 class BlitzDemoStore extends ChangeNotifier {
   static const firstRunKey = 'blitz_demo_setup_finished_v1';
+  static const offlineModeKey = 'blitz_local_ble_mode_v1';
+  bool offlineMode = false;
+  List<BlitzCharger> offlineCachedChargers = [];
+  List<BlitzSession> offlineCachedSessions = [];
   bool firstRunLoaded = false;
   bool firstRunComplete = false;
 
@@ -75,16 +80,39 @@ class BlitzDemoStore extends ChangeNotifier {
     try {
       final preferences = await SharedPreferences.getInstance();
       firstRunComplete = preferences.getBool(firstRunKey) ?? false;
+      offlineMode = preferences.getBool(offlineModeKey) ?? false;
     } catch (_) {
       firstRunComplete = false;
     }
-    // Restore a previously authorized staging session at application start.
-    // No password is stored, and failed network requests do not erase login.
-    if (!BlitzBuildConfig.demoOnly) {
+    // Cache contains only real completed OCPP sessions, never demo records.
+    final offlineSnapshot = await OfflineChargeCache.load();
+    offlineCachedChargers = offlineSnapshot.chargers;
+    offlineCachedSessions = offlineSnapshot.sessions;
+    // No backend request in user-selected offline BLE mode.
+    if (!BlitzBuildConfig.demoOnly && !offlineMode) {
       await restoreLive();
     }
     firstRunLoaded = true;
     notifyListeners();
+  }
+
+  Future<void> setOfflineMode(bool enabled) async {
+    if (offlineMode == enabled) return;
+    offlineMode = enabled;
+    _liveRefresh?.cancel();
+    if (!enabled && liveMode) {
+      await refreshLive();
+      _liveRefresh = Timer.periodic(const Duration(seconds: 15), (_) {
+        refreshLive();
+      });
+    }
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(offlineModeKey, enabled);
+    } catch (_) {
+      // Current-session preference still applies.
+    }
   }
 
   Future<void> restoreLive() async {
@@ -268,10 +296,10 @@ class BlitzDemoStore extends ChangeNotifier {
     }
   }
 
-  List<BlitzCharger> get visibleChargers =>
-      liveMode ? liveChargers : chargers;
-  List<BlitzSession> get visibleSessions =>
-      liveMode ? liveSessions : sessions;
+  List<BlitzCharger> get visibleChargers => offlineMode
+      ? offlineCachedChargers : liveMode ? liveChargers : chargers;
+  List<BlitzSession> get visibleSessions => offlineMode
+      ? offlineCachedSessions : liveMode ? liveSessions : sessions;
 
   Future<void> commandLive({required bool stop}) async {
     if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.liveControlsEnabled) {
@@ -448,6 +476,14 @@ class BlitzDemoStore extends ChangeNotifier {
     }
     liveChargers = nextChargers;
     liveSessions = nextSessions;
+    offlineCachedChargers = nextChargers;
+    offlineCachedSessions = nextSessions;
+    // Store only non-sensitive metadata. Never cache sessions from the demo.
+    try {
+      await OfflineChargeCache.save(nextChargers, nextSessions);
+    } catch (_) {
+      // Online data remains usable if local storage is unavailable.
+    }
     liveFetchedAt = DateTime.now();
     liveError = null;
     if (nextChargers.isNotEmpty &&
