@@ -23,6 +23,14 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
     }
     return _client!;
   }
+  @override
+  void initState() {
+    super.initState();
+    if (widget.setupCode != null) {
+      keyInput.text = widget.setupCode!.bleKey;
+    }
+  }
+
   void _linkChanged() {
     if (!mounted) return;
     setState(() {
@@ -175,7 +183,15 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                 keyInput.text = widget.setupCode?.bleKey ?? ''; wifiPassword.clear(); password.clear();
                 device = found;
                 await client.connect(found);
-                if (mounted) setState(() => status = 'BLE verbunden. Geräteschlüssel eingeben.');
+                final serial = found.name.toLowerCase().replaceFirst('ble_', '');
+                final saved = await OfflineSetupCredentials().read();
+                if (!mounted) return;
+                if (widget.setupCode == null && saved?.serial == serial) {
+                  keyInput.text = saved!.bleKey;
+                }
+                if (mounted) setState(() => status = keyInput.text.isEmpty
+                  ? 'BLE verbunden. Geräteschlüssel eingeben.'
+                  : 'BLE verbunden. Gespeicherter Gerätezugang verfügbar.');
               })),
           if (showDiagnostics && otherDevices.isNotEmpty) ...[
             const BHeading('Andere BLE-Geräte',
@@ -313,6 +329,126 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                 'Auslesen von Ethernet, keine DHCP-/IP-Konfiguration.'),
             action('Netzwerkstatus auslesen', () async {
               final result = await client.network(protocol());
+              final serial = device?.name.toLowerCase().replaceFirst('ble_', '') ?? '';
+              if (RegExp(r'^(ks|yt)[0-9]{13}
+                network = result; status = 'Netzwerkstatus gelesen. Noch kein Cloud-Nachweis.';
+              });
+            }, enabled: canRead),
+            if (network != null)
+              BCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Verbindungsart: ' + (switch (network!.type) {
+                  0 => 'Ethernet', 1 => 'WLAN', 2 => '4G', _ => 'Unbekannt'})),
+                Text('Flosa-Statuscode: ' + (network!.onlineCode?.toString() ?? 'unbekannt')),
+                const Text('Der Statuscode ist noch nicht als WLAN- oder Cloud-Status verifiziert. Die WLAN-Verbindung im Router prüfen.'),
+                if (network!.type == 1) Text('SSID: ' + network!.ssid),
+                if (network!.type == 0) Text('IP: ' + network!.lanIp),
+                if (network!.type == 2) Text('LTE RSSI: ' + (network!.lteRssi?.toString() ?? 'unbekannt')),
+                if (wifiWritten && (network!.type != 1 || network!.ssid != ssid.text))
+                  const Text('WLAN-Name stimmt noch nicht überein.'),
+              ])),
+            const Divider(),
+            const BHeading('OCPP-Testverbindung', subtitle: 'Manuell provisionierte Teststation'),
+            const BNotice('Nur individuell erstellte Testzugangsdaten verwenden. '
+              'Pfad und Charge Point ID aus ChargeVisor übernehmen. '
+              'Keine produktiven Stations-IDs. Ausschließlich WSS.'),
+            const SizedBox(height: 10),
+            field(host, 'Server (Hostname)', changed: invalidateOcpp),
+            field(port, 'Port', keyboard: TextInputType.number, changed: invalidateOcpp),
+            field(path, 'Serverpfad (genau laut Teststation)', changed: invalidateOcpp),
+            field(user, 'OCPP-Benutzer / Charge Point ID', changed: invalidateOcpp),
+            field(password, 'OCPP-Testpasswort', secret: true, changed: invalidateOcpp),
+            action('Vorhandene OCPP-Konfiguration auslesen', () async {
+              final result = await client.readOcpp(protocol());
+              if (mounted) setState(() {
+                ocppSummary = result; status = 'OCPP-Konfiguration gelesen.';
+              });
+            }, enabled: canRead),
+            if (ocppSummary != null)
+              BCard(child: Text((ocppSummary!['server'] ?? '') + ':' +
+                (ocppSummary!['server_port'] ?? '') + '/' +
+                (ocppSummary!['server_path'] ?? '') + '\nGeräte-ID: ' +
+                (ocppSummary!['server_user'] ?? ''))),
+            action('OCPP-Konfiguration übertragen', () async {
+              final settings = config();
+              final accepted = await showDialog<bool>(context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Testserver konfigurieren?'),
+                  content: const Text('Dies ändert die Serververbindung der ausgewählten '
+                    'Muster-Wallbox. Sie kann vom bisherigen Server getrennt werden.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Abbrechen')),
+                    FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Übertragen')),
+                  ]));
+              if (accepted != true || !mounted) return;
+              ocppWritten = false; ocppVerified = false;
+              await client.writeOcpp(protocol(), settings);
+              if (mounted) setState(() {
+                ocppWritten = true; status = 'OCPP-Befehl bestätigt. Jetzt Konfiguration auslesen.';
+              });
+            }, enabled: canRead && user.text.isNotEmpty && password.text.isNotEmpty),
+            action('OCPP-Konfiguration überprüfen', () async {
+              final matches = await client.verifyOcpp(protocol(), config());
+              if (mounted) setState(() {
+                ocppVerified = matches; error = !matches;
+                status = matches ? 'OCPP-Konfiguration stimmt überein. '
+                    'Cloud-Verbindung und Kontozuordnung sind noch nicht geprüft.'
+                    : 'OCPP-Konfiguration stimmt nicht vollständig überein.';
+              });
+            }, enabled: canRead && user.text.isNotEmpty && password.text.isNotEmpty),
+            if (ocppWritten || ocppVerified)
+              const BNotice('Nächster Schritt: tatsächliche BootNotification '
+                'und Gerätezuordnung in ChargeVisor prüfen. Lokale Bestätigung allein '
+                'schaltet die Wallbox nicht frei.'),
+            action('Bluetooth trennen', () async {
+              await client.disconnect();
+              if (mounted) setState(() {
+                device = null; keyInput.text = widget.setupCode?.bleKey ?? ''; wifiPassword.clear(); password.clear();
+                clearVerification(); status = 'Bluetooth getrennt.';
+              });
+            }),
+          ],
+          if (busy) const LinearProgressIndicator(),
+          const SizedBox(height: 10),
+          BNotice(status, warning: error),
+          const SizedBox(height: 8),
+          ExpansionTile(
+            title: const Text('Bluetooth-Diagnose'),
+            subtitle: const Text('Nur Befehle, Antwortcodes, Dauer und Fehler – ohne Passwörter'),
+            children: [
+              ValueListenableBuilder<List<String>>(
+                valueListenable: client.diagnostics,
+                builder: (context, events, _) => Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    SelectableText(events.isEmpty ? 'Noch keine BLE-Ereignisse.'
+                        : events.join('\n')),
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: events.isEmpty ? null : () async {
+                        await Clipboard.setData(ClipboardData(
+                          text: 'BLITZ BLE Diagnose (ohne Nutzdaten)\n' + events.join('\n')));
+                      },
+                      icon: const Icon(Icons.copy),
+                      label: const Text('Diagnose kopieren'),
+                    ),
+                    TextButton(
+                      onPressed: busy ? null : client.clearDiagnostics,
+                      child: const Text('Diagnose leeren'),
+                    ),
+                  ]),
+                ),
+              ),
+            ],
+          ),
+        ])),
+    );
+  }
+}
+).hasMatch(serial)) {
+                try {
+                  await OfflineSetupCredentials().save(OfflineSetupCode(serial: serial, bleKey: keyInput.text));
+                } catch (_) { /* Local keychain unavailable: do not claim persistence. */ }
+              }
               if (mounted) setState(() {
                 network = result; status = 'Netzwerkstatus gelesen. Noch kein Cloud-Nachweis.';
               });
