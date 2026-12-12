@@ -178,12 +178,14 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
                     'Deine Wallbox. Deine Energie. Deine Kontrolle.\n'
                     'Verbinde jetzt deine erste BLITZ Wallbox.'),
                   const SizedBox(height: 37),
-                  if (BlitzBuildConfig.blePilot) ...[
+                  if (!BlitzBuildConfig.demoOnly) ...[
                     methodCard(Icons.bluetooth_outlined,
                       'Offline über Bluetooth',
                       'Direkt mit deiner Wallbox verbinden – ohne Cloud.',
                       () { widget.store.setOfflineMode(true); }),
                     const SizedBox(height: 13),
+                  ],
+                  if (BlitzBuildConfig.blePilot) ...[
                     methodCard(Icons.bluetooth_connected,
                       'Echte Wallbox einrichten',
                       'Bluetooth-Pilot für autorisierte Mustergeräte',
