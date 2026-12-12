@@ -109,8 +109,8 @@ class ChargingPdfReport {
             for (final s in source)
               [
                 '${_date(s.date)}\n${_time(s.date)}',
-                store.visibleChargers.firstWhere((c) => c.id == s.chargerId,
-                  orElse: () => store.visibleChargers.first).name,
+                store.visibleChargers.where((c) => c.id == s.chargerId).isEmpty
+                  ? s.chargerId : store.visibleChargers.firstWhere((c) => c.id == s.chargerId).name,
                 '${s.user}\n${s.tag.isEmpty ? "ohne RFID" : s.tag}',
                 '${s.durationMinutes} min',
                 _number(s.kwh, 3),
@@ -151,7 +151,9 @@ class ChargingPdfReport {
                 style: const pw.TextStyle(fontSize: 8.5, color: slate)),
               pw.SizedBox(height: 5),
               pw.Text(
-                store.liveMode
+                store.offlineMode
+                  ? 'OFFLINE-ARCHIV: Nur zuvor mit ChargeVisor synchronisierte abgeschlossene Sessions. Keine lokalen Wallbox-Sessions; kein geeichter Messnachweis.'
+                : store.liveMode
                   ? 'LIVE / TESTSYSTEM: Ladedaten vom OCPP-Backend. Kein geeichter Messnachweis und keine Rechnung.'
                   : 'DEMO: Alle enthaltenen Ladedaten sind simuliert. Kein geeichter Messnachweis und keine Rechnung.',
                 style: pw.TextStyle(fontSize: 8.5,
