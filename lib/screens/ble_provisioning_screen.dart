@@ -21,7 +21,15 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
     return _client!;
   }
   void _linkChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      if (_client != null && !_client!.connected && device != null && !busy) {
+        error = true;
+        status = 'Bluetooth wurde unterbrochen. Falls du gerade WLAN-Daten '
+          'übertragen hast, ist noch offen, ob die Wallbox sie angenommen hat. '
+          'Bitte erneut verbinden und den Netzwerkstatus auslesen.';
+      }
+    });
   }
   final keyInput = TextEditingController(), ssid = TextEditingController(),
     wifiPassword = TextEditingController(), user = TextEditingController(),
@@ -78,11 +86,20 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
     super.dispose();
   }
   Widget field(TextEditingController controller, String label,
-      {bool secret = false, VoidCallback? changed, TextInputType? keyboard}) =>
+      {bool secret = false, VoidCallback? changed, TextInputType? keyboard,
+       bool rebuildWhileTyping = true}) =>
     Padding(padding: const EdgeInsets.only(bottom: 10), child: TextField(
       controller: controller, enabled: !busy, obscureText: secret,
       autocorrect: false, enableSuggestions: false, keyboardType: keyboard,
-      onChanged: (_) => setState(() { changed?.call(); }),
+      onChanged: (_) {
+        // Password edits don't change which buttons are enabled. Rebuilding the
+        // whole conditional BLE screen for every character is unnecessary.
+        if (rebuildWhileTyping) {
+          setState(() { changed?.call(); });
+        } else {
+          changed?.call();
+        }
+      },
       decoration: InputDecoration(labelText: label)));
   Widget action(String label, Future<void> Function() callback,
       {bool enabled = true, IconData? icon}) => Padding(
@@ -198,7 +215,24 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
               BNotice('Weitere ' + (otherDevices.length - 20).toString() +
                 ' Geräte erkannt. Suche näher an der Wallbox erneut starten.'),
           ],
-          if (device != null && linked) ...[
+          if (device != null && !linked) ...[
+            const SizedBox(height: 10),
+            const BNotice('Die Wallbox ist momentan nicht über Bluetooth verbunden. '
+              'Die bisherigen Eingaben bleiben erhalten. '
+              'Bitte erst erneut verbinden und den Netzwerkstatus auslesen.',
+              warning: true),
+            action('Mit derselben Wallbox erneut verbinden', () async {
+              final selected = device;
+              if (selected == null) return;
+              await client.connect(selected);
+              if (mounted) setState(() {
+                status = 'Bluetooth erneut verbunden. '
+                  'Bitte Netzwerkstatus auslesen, bevor du Einstellungen überträgst.';
+                error = false;
+              });
+            }, enabled: confirmed, icon: Icons.bluetooth_connected),
+          ],
+          if (device != null) ...[
             const Divider(),
             const BHeading('Gerätezugang'),
             field(keyInput, 'BLE-Geräteschlüssel (von Flosa)', secret: true, changed: clearVerification),
@@ -226,14 +260,29 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
             const SizedBox(height: 12),
             if (useWifi) ...[
               field(ssid, 'WLAN-Name (SSID)', changed: () { wifiWritten = false; network = null; }),
-              field(wifiPassword, 'Test-WLAN-Passwort (optional)', secret: true,
+              field(wifiPassword, 'WLAN-Passwort', secret: true,
+                rebuildWhileTyping: false,
                 changed: () { wifiWritten = false; network = null; }),
               action('WLAN-Konfiguration übertragen', () async {
                 wifiWritten = false; network = null;
-                await client.writeWifi(protocol(), ssid.text, wifiPassword.text);
-                if (mounted) setState(() {
-                  wifiWritten = true; status = 'WLAN-Befehl bestätigt. Netzwerkstatus separat prüfen.';
-                });
+                try {
+                  await client.writeWifi(protocol(), ssid.text, wifiPassword.text);
+                  if (mounted) setState(() {
+                    wifiWritten = true;
+                    status = 'WLAN-Befehl von der Wallbox beantwortet. '
+                      'Netzwerkstatus separat prüfen.';
+                  });
+                } on BlePilotException {
+                  if (mounted) setState(() {
+                    status = 'Keine sichere WLAN-Schreibbestätigung. '
+                      'Die Wallbox könnte die Bluetooth-Verbindung während '
+                      'der Netzwerkeinrichtung unterbrochen haben. '
+                      'Bitte wieder verbinden und zuerst Netzwerkstatus auslesen. '
+                      'WLAN-Daten nicht ungeprüft erneut übertragen.';
+                    error = true;
+                  });
+                  return;
+                }
               }, enabled: canRead && ssid.text.isNotEmpty, icon: Icons.wifi),
             ] else
               const BNotice('LAN-Kabel anschließen. Dokumentiert ist nur das '
