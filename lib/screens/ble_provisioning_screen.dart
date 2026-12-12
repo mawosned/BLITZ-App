@@ -418,6 +418,9 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
             if (completedCharger != null) ...[
               const BNotice('Wallbox aktiviert. Bewahre den Wiederherstellungscode außerhalb des Smartphones sicher auf.'),
               SelectableText(recoveryCode ?? ''),
+              action('Wiederherstellungscode gesichert – zum Dashboard', () async {
+                if (mounted) Navigator.of(context).pop(completedCharger);
+              }),
             ],
             const Divider(),
             const BHeading('OCPP-Testverbindung', subtitle: 'Manuell provisionierte Teststation'),
