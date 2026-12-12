@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/build_config.dart';
+import 'consumer_api.dart';
 
 /// Staging only. Short-lived access tokens remain in RAM. A renewable,\n/// revocable-by-password-rotation credential persists in preferences.\n/// Browser preferences are not secure hardware storage; do not use this\n/// mechanism for production customer accounts.
 class BlitzLiveApi {
@@ -12,7 +13,88 @@ class BlitzLiveApi {
   String? _refreshToken;
   static const _refreshKey = 'blitz_staging_refresh_v1';
 
-  bool get connected => _token != null;
+  final ConsumerApi _consumer = ConsumerApi();
+  bool _consumerConnected = false;
+  bool get connected => BlitzBuildConfig.blePilot ? _consumerConnected : _token != null;
+
+  Future<Map<String, dynamic>> _consumerCommand(String id, String action,
+      {int? amps}) async {
+    final path = 'chargers/${Uri.encodeComponent(id)}';
+    final capabilities = await _consumer.authorized('GET', '$path/capabilities');
+    final feature = action == 'current-limit' ? 'smartCharging'
+        : action == 'start' ? 'remoteStart' : 'remoteStop';
+    if ((capabilities['features'] as Map?)?[feature] != true) {
+      throw StateError('Diese Funktion ist für die Wallbox noch nicht verifiziert.');
+    }
+    var reply = await _consumer.authorized(
+      amps == null ? 'POST' : 'PUT',
+      amps == null ? '$path/commands/$action' : '$path/current-limit',
+      body: amps == null ? null : {'amps': amps},
+      operation: ConsumerApi.secret());
+    final commandId = reply['id'];
+    for (var i = 0; i < 10 && reply['status'] == 'pending'; i++) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      reply = await _consumer.authorized('GET', 'commands/$commandId');
+    }
+    return {...reply, 'status': ['accepted', 'confirmed'].contains(reply['status'])
+        ? 'Accepted' : reply['status']};
+  }
+
+  bool _fresh(dynamic value) {
+    final at = DateTime.tryParse(value?.toString() ?? '');
+    return at != null && DateTime.now().difference(at).inSeconds <= 120;
+  }
+
+  Future<dynamic> _consumerGet(String path) async {
+    if (path == '/chargers') {
+      final result = await _consumer.authorized('GET', 'chargers');
+      return (result['items'] as List).map((raw) {
+        final m = raw as Map;
+        return {'charge_point_id': m['id'], 'name': m['name'],
+          'serial': m['serialNumber'], 'model': m['model'],
+          'online': m['online'], 'status': m['status'],
+          'max_amps': m['installationLimitA'], 'max_kw': (m['maxPowerW'] as num) / 1000,
+          'firmware': m['firmware'], 'last_seen': m['lastCommunication']};
+      }).toList();
+    }
+    if (path.startsWith('/sessions?')) {
+      final items = <dynamic>[];
+      int? offset = 0;
+      for (var page = 0; page < 2 && offset != null; page++) {
+        final result = await _consumer.authorized('GET',
+          'sessions?status=completed&limit=100&offset=$offset');
+        items.addAll(result['items'] as List);
+        offset = (result['nextOffset'] as num?)?.toInt();
+      }
+      return {'items': items.map((raw) {
+        final m = raw as Map;
+        return {'status': m['status'], 'charge_point_id': m['chargerId'],
+          'started_at': m['startedAt'], 'duration_seconds': m['durationSeconds'],
+          'energy_kwh': (m['energyWh'] as num?)?.toDouble() == null
+            ? null : (m['energyWh'] as num) / 1000,
+          'user_name': m['person'], 'rfid_tag': m['cardLabel']};
+      }).toList()};
+    }
+    if (path.endsWith('/live')) {
+      final m = await _consumer.authorized('GET', path.substring(1));
+      final currents = <String, double>{};
+      if (m['online'] == true && _fresh(m['currentsMeasuredAt'])) {
+        for (final phase in ['L1', 'L2', 'L3']) {
+          final value = m['current${phase}A'];
+          if (value is num) currents[phase] = value.toDouble();
+        }
+      }
+      return {'online': m['online'], 'status': m['status'],
+        'ocpp_transaction_open': m['transactionId'] != null,
+        'measured_power_kw': m['online'] == true && _fresh(m['powerMeasuredAt'])
+          && m['powerW'] is num ? (m['powerW'] as num) / 1000 : null,
+        'measured_current_a': currents.isEmpty ? null :
+          currents.values.reduce((a,b) => a > b ? a : b),
+        'observed_active_phases': currents.length == 3 ? m['activePhases'] : null,
+        'measured_phase_currents_a': currents};
+    }
+    throw StateError('Consumer-Funktion noch nicht angebunden.');
+  }
 
   Future<void> _acceptSession(Map<String, dynamic> data) async {
     if (data['mode'] != 'read-only' || data['access_token'] is! String ||
@@ -26,6 +108,10 @@ class BlitzLiveApi {
   }
 
   Future<bool> restoreSession() async {
+    if (BlitzBuildConfig.blePilot) {
+      _consumerConnected = await _consumer.session() != null;
+      return _consumerConnected;
+    }
     final preferences = await SharedPreferences.getInstance();
     _refreshToken = preferences.getString(_refreshKey);
     if (_refreshToken == null || _refreshToken!.isEmpty) return false;
@@ -72,6 +158,9 @@ class BlitzLiveApi {
   }
 
   Future<void> login(String password) async {
+    if (BlitzBuildConfig.blePilot) {
+      throw StateError('Bitte Wallbox über die BLiTZ-Einrichtung aktivieren.');
+    }
     final response = await _client.post(Uri.parse('$baseUrl/app/v1/login'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({'password': password})).timeout(const Duration(seconds: 25));
@@ -86,6 +175,7 @@ class BlitzLiveApi {
     if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.liveControlsEnabled) {
       throw StateError('Fernsteuerung ist in diesem Test-Build deaktiviert.');
     }
+    if (BlitzBuildConfig.blePilot) return _consumerCommand(chargePointId, stop ? 'stop' : 'start');
     final action = stop ? 'remote-stop' : 'remote-start';
     final uri = Uri.parse('$baseUrl/app/v1/chargers/${Uri.encodeComponent(chargePointId)}/$action');
     final response = await _authorized((token) => _client.post(uri,
@@ -105,6 +195,7 @@ class BlitzLiveApi {
     if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.liveControlsEnabled) {
       throw StateError('Dieser Build unterstützt keine Live-Steuerung.');
     }
+    if (BlitzBuildConfig.blePilot) return _consumerCommand(chargePointId, 'current-limit', amps: amps);
     if (amps < 6 || amps > 16) {
       throw RangeError.range(amps, 6, 16, 'amps');
     }
@@ -123,6 +214,7 @@ class BlitzLiveApi {
   }
 
   Future<dynamic> get(String path) async {
+    if (BlitzBuildConfig.blePilot) return _consumerGet(path);
     final response = await _authorized((token) =>
       _client.get(Uri.parse('$baseUrl/app/v1$path'),
         headers: {'Authorization': 'Bearer $token'})
@@ -139,6 +231,9 @@ class BlitzLiveApi {
       Map<String, dynamic> body, {bool patch = false}) async {
     if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.liveControlsEnabled) {
       throw StateError('Im Demo-/Lesemodus nicht verfügbar.');
+    }
+    if (BlitzBuildConfig.blePilot) {
+      throw StateError('Diese Consumer-Funktion ist noch nicht angebunden.');
     }
     final uri = Uri.parse('$baseUrl/app/v1$path');
     final response = await _authorized((token) {
@@ -168,10 +263,15 @@ class BlitzLiveApi {
   }
 
   Future<void> disconnect() async {
+    if (BlitzBuildConfig.blePilot) {
+      await _consumer.logout();
+      _consumerConnected = false;
+      return;
+    }
     _token = null;
     _refreshToken = null;
     final preferences = await SharedPreferences.getInstance();
     await preferences.remove(_refreshKey);
   }
-  void dispose() { _client.close(); }
+  void dispose() { _client.close(); _consumer.dispose(); }
 }
