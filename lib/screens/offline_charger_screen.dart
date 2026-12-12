@@ -171,13 +171,36 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
       ),
     );
     if (allowed != true || !mounted) return;
-    await _client.writeWifi(FlosaProtocol(key: code.bleKey),
-        name, _wifiPassword.text);
+    try {
+      await _client.writeWifi(FlosaProtocol(key: code.bleKey),
+          name, _wifiPassword.text);
+    } on BleUnexpectedReplyException catch (reply) {
+      // Flosa sample firmware replies cmd=0 instead of the documented cmd=8.
+      // Keep the BLE session and verify stored network settings with cmd=57.
+      BleNetworkStatus? observed;
+      try {
+        observed = await _client.network(FlosaProtocol(key: code.bleKey));
+      } on BlePilotException {
+        // Do not retry the Wi-Fi write: its outcome may already have applied.
+      }
+      _wifiPassword.clear();
+      if (mounted) setState(() {
+        _network = observed;
+        _error = true;
+        _message = 'Wallbox antwortete mit CMD ${reply.received} '
+          'statt CMD ${reply.expected}. WLAN-Änderung nicht bestätigt. '
+          + (observed != null
+            ? 'Netzwerkstatus erneut ausgelesen; tatsächliche Verbindung '
+              'im Router prüfen.'
+            : 'Netzwerkstatus nicht lesbar; nach Verbindung erneut prüfen.');
+      });
+      return;
+    }
     _wifiPassword.clear();
     if (mounted) setState(() {
       _network = null;
-      _message = 'WLAN-Daten an die Wallbox übertragen. '
-        'Bitte Netzwerkstatus erneut auslesen, um die Verbindung zu prüfen.';
+      _message = 'WLAN-Befehl laut Geräteantwort bestätigt. '
+        'Bitte Netzwerkstatus erneut auslesen und Verbindung im Router prüfen.';
     });
   });
 
