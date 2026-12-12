@@ -36,7 +36,8 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
   BleNetworkStatus? network;
   Map<String, String>? ocppSummary;
   bool busy = false, useWifi = true, confirmed = false, error = false;
-  bool includeReadTimestamp = false, ocppSpace = true;
+  // Flosa Android APK sends t on BLE reads and no space in OCPP signature.
+  bool includeReadTimestamp = true, ocppSpace = false;
   bool wifiWritten = false, ocppWritten = false, ocppVerified = false;
   String status = 'Starte mit der Bluetooth-Suche.';
   FlosaProtocol protocol() => FlosaProtocol(key: keyInput.text,
