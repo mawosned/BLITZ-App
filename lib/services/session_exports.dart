@@ -34,8 +34,8 @@ class SessionExportService {
     for (final s in sessions)
       [
         _date(s.date), _time(s.date),
-        store.visibleChargers.firstWhere((c) => c.id == s.chargerId,
-          orElse: () => store.visibleChargers.first).name,
+        store.visibleChargers.where((c) => c.id == s.chargerId).isEmpty
+          ? s.chargerId : store.visibleChargers.firstWhere((c) => c.id == s.chargerId).name,
         s.user, s.tag, s.durationMinutes,
         s.kwh, double.parse((s.kwh * store.tariff).toStringAsFixed(2)),
       ],
