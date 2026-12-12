@@ -17,6 +17,8 @@ class OfflineChargerScreen extends StatefulWidget {
 class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
   final FlosaBleClient _client = FlosaBleClient();
   final OfflineSetupCredentials _credentials = OfflineSetupCredentials();
+  final TextEditingController _ssid = TextEditingController();
+  final TextEditingController _wifiPassword = TextEditingController();
   OfflineSetupCode? _code;
   List<DiscoveredDevice> _nearby = [];
   BleNetworkStatus? _network;
@@ -57,6 +59,8 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
   void dispose() {
     _client.link.removeListener(_refresh);
     unawaited(_client.disconnect());
+    _ssid.dispose();
+    _wifiPassword.dispose();
     super.dispose();
   }
 
@@ -136,6 +140,38 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
     if (mounted) setState(() {
       _network = network;
       _message = 'Aktueller Netzwerkstatus lokal gelesen.';
+    });
+  });
+
+  Future<void> _setWifi() => _run(() async {
+    final code = _code;
+    final name = _ssid.text.trim();
+    if (code == null || name.isEmpty) return;
+    if (!_client.connected || _network == null) {
+      throw const BlePilotException('Zuerst den lokalen Gerätezugriff bestätigen.');
+    }
+    final allowed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('WLAN an der Wallbox ändern?'),
+        content: const Text('Die Wallbox kann dabei ihre Netzwerkverbindung '
+          'kurzzeitig verlieren. Bitte nur ohne laufenden Ladevorgang durchführen.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Übertragen')),
+        ],
+      ),
+    );
+    if (allowed != true || !mounted) return;
+    await _client.writeWifi(FlosaProtocol(key: code.bleKey),
+        name, _wifiPassword.text);
+    _wifiPassword.clear();
+    if (mounted) setState(() {
+      _network = null;
+      _message = 'WLAN-Daten an die Wallbox übertragen. '
+        'Bitte Netzwerkstatus erneut auslesen, um die Verbindung zu prüfen.';
     });
   });
 
@@ -281,6 +317,26 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
               child: Text('OCPP-Server: ${_ocpp!['server'] ?? 'unbekannt'}\n'
                   'Geräte-ID: ${_ocpp!['server_user'] ?? 'unbekannt'}',
                 style: const TextStyle(fontSize: 11))),
+        ])),
+        const SizedBox(height: 13),
+        if (verified) BCard(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('WLAN verbinden (optional)',
+            style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          const Text('Bei Ethernet ist keine WLAN-Konfiguration nötig. '
+            'Für WLAN die Zugangsdaten des lokalen Netzwerks eingeben.'),
+          const SizedBox(height: 10),
+          TextField(controller: _ssid,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: 'WLAN-Name (SSID)')),
+          const SizedBox(height: 9),
+          TextField(controller: _wifiPassword, obscureText: true,
+            autocorrect: false, enableSuggestions: false,
+            decoration: const InputDecoration(labelText: 'WLAN-Passwort')),
+          _control('WLAN an Wallbox übertragen', _setWifi,
+            enabled: _ssid.text.trim().isNotEmpty,
+            icon: Icons.wifi),
         ])),
         const SizedBox(height: 13),
         const BNotice('Aktuelle Lade-kWh, Ladestromregelung und die im Gerät gespeicherte '
