@@ -83,11 +83,14 @@ class OcppBleConfig {
 class BleNetworkStatus {
   BleNetworkStatus.fromResponse(Map<String, dynamic> data)
       : type = int.tryParse(data['net_type'].toString()),
+        onlineCode = int.tryParse(data['online'].toString()),
         online = int.tryParse(data['online'].toString()) == 2,
         ssid = data['ssid'] is String ? data['ssid'] as String : '',
         lanIp = data['lan_ip'] is String ? data['lan_ip'] as String : '',
         lteRssi = int.tryParse(data['lte_rssi'].toString());
-  final int? type, lteRssi;
+  final int? type, lteRssi, onlineCode;
+  // Legacy interpretation only: Flosa's 'online' code has not been verified
+  // as Wi-Fi association or internet/cloud connectivity on real firmware.
   final bool online;
   final String ssid, lanIp;
 }
