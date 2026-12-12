@@ -4,11 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import '../services/ble/flosa_ble_client.dart';
 import '../services/ble/flosa_protocol.dart';
+import '../services/ble/offline_setup_code.dart';
 import '../ui/brand.dart';
 
 /// Local commissioning only. No fake cloud registration or dashboard success.
 class BleProvisioningScreen extends StatefulWidget {
-  const BleProvisioningScreen({super.key});
+  const BleProvisioningScreen({super.key, this.setupCode});
+  final OfflineSetupCode? setupCode;
   @override
   State<BleProvisioningScreen> createState() => _BleProvisioningScreenState();
 }
@@ -132,12 +134,12 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
           action('Wallbox in der Nähe suchen', () async {
             devices = []; otherDevices = []; scanTotal = 0; scanUnnamed = 0;
             device = null; clearVerification();
-            keyInput.clear(); wifiPassword.clear(); password.clear();
+            keyInput.text = widget.setupCode?.bleKey ?? ''; wifiPassword.clear(); password.clear();
             status = 'Bluetooth-Suche läuft …';
             final result = await client.scan();
             if (!mounted) return;
             setState(() {
-              devices = result.candidates;
+              devices = widget.setupCode == null ? result.candidates : result.candidates.where((d) => d.name.toLowerCase() == 'ble_${widget.setupCode!.serial}').toList();
               otherDevices = result.otherDevices;
               scanTotal = result.totalSeen;
               scanUnnamed = result.unnamedCount;
@@ -170,7 +172,7 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                   : const Icon(Icons.chevron_right),
               onTap: busy || !confirmed ? null : () => run(() async {
                 clearVerification();
-                keyInput.clear(); wifiPassword.clear(); password.clear();
+                keyInput.text = widget.setupCode?.bleKey ?? ''; wifiPassword.clear(); password.clear();
                 device = found;
                 await client.connect(found);
                 if (mounted) setState(() => status = 'BLE verbunden. Geräteschlüssel eingeben.');
@@ -204,7 +206,7 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                   );
                   if (proceed != true || !mounted) return;
                   clearVerification();
-                  keyInput.clear(); wifiPassword.clear(); password.clear();
+                  keyInput.text = widget.setupCode?.bleKey ?? ''; wifiPassword.clear(); password.clear();
                   device = found;
                   await client.connect(found, allowDiagnosticCandidate: true);
                   if (mounted) setState(() {
@@ -383,7 +385,7 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
             action('Bluetooth trennen', () async {
               await client.disconnect();
               if (mounted) setState(() {
-                device = null; keyInput.clear(); wifiPassword.clear(); password.clear();
+                device = null; keyInput.text = widget.setupCode?.bleKey ?? ''; wifiPassword.clear(); password.clear();
                 clearVerification(); status = 'Bluetooth getrennt.';
               });
             }),
