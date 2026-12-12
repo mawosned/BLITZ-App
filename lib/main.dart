@@ -9,6 +9,7 @@ import 'screens/history_screen.dart';
 import 'screens/installer_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/first_run_setup_screen.dart';
+import 'screens/offline_charger_screen.dart';
 import 'screens/schedule_screen.dart';
 import 'screens/settings_screen.dart';
 import 'ui/brand.dart';
@@ -196,7 +197,8 @@ class _BlitzShellState extends State<BlitzShell> {
           ])),
       );
     }
-    if (!widget.store.firstRunComplete && !widget.store.liveMode) {
+    if (!widget.store.firstRunComplete && !widget.store.liveMode &&
+        !widget.store.offlineMode) {
       return FirstRunSetupScreen(store: widget.store);
     }
     final items = const [
@@ -223,11 +225,15 @@ class _BlitzShellState extends State<BlitzShell> {
               const Spacer(),
               AnimatedBuilder(
                 animation: widget.store,
-                builder: (_, __) => widget.store.liveMode
-                  ? Text('● LIVE / TEST', style: const TextStyle(
+                builder: (_, __) => widget.store.offlineMode
+                  ? const Text('MODUS: OFFLINE', style: TextStyle(
                       fontSize: 9, color: BlitzStyle.mint,
                       fontWeight: FontWeight.w800))
-                  : const DemoPill(),
+                  : widget.store.liveMode
+                    ? const Text('● LIVE / TEST', style: TextStyle(
+                        fontSize: 9, color: BlitzStyle.mint,
+                        fontWeight: FontWeight.w800))
+                    : const DemoPill(),
               ),
               const SizedBox(width: 7),
               InkWell(
@@ -246,10 +252,29 @@ class _BlitzShellState extends State<BlitzShell> {
             ])),
           ),
           Expanded(child: IndexedStack(index: selected, children: [
-            DashboardScreen(store: widget.store, openSchedule: () => switchTab(2)),
+            widget.store.offlineMode
+              ? const OfflineChargerScreen()
+              : DashboardScreen(store: widget.store, openSchedule: () => switchTab(2)),
             HistoryScreen(store: widget.store),
-            ScheduleScreen(store: widget.store),
-            ChargersScreen(store: widget.store, onAdd: openOnboarding),
+            widget.store.offlineMode
+              ? const Center(child: Padding(
+                  padding: EdgeInsets.all(20),
+                  child: BNotice('Offline-Zeitpläne sind erst möglich, wenn Flosa '
+                    'die lokale BLE-Zeitplansteuerung dokumentiert. '
+                    'Online-Zeitpläne werden über ChargeVisor verwaltet.')))
+              : ScheduleScreen(store: widget.store),
+            widget.store.offlineMode
+              ? Center(child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const BHeading('Wallboxen offline',
+                      subtitle: 'BLE-Geräte werden lokal erkannt, nicht aus der Cloud geladen.'),
+                    const SizedBox(height: 18),
+                    BButton(label: 'Wallbox suchen und verbinden',
+                      icon: Icons.bluetooth_searching,
+                      onPressed: () => switchTab(0)),
+                  ])))
+              : ChargersScreen(store: widget.store, onAdd: openOnboarding),
             SettingsScreen(store: widget.store, darkMode: widget.darkMode,
               onInstaller: openInstaller),
           ])),
