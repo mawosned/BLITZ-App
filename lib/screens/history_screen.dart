@@ -142,6 +142,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
         : DateTime(range!.end.year, range!.end.month, range!.end.day);
     return ListView(padding: const EdgeInsets.fromLTRB(7, 14, 7, 30), children: [
       const BHeading('Verlauf', subtitle: 'Ladevorgänge und Energie'),
+      if (widget.store.offlineMode) ...[
+        const SizedBox(height: 10),
+        const BNotice('OFFLINE-ARCHIV: Hier siehst du ausschließlich zuvor über '
+          'ChargeVisor synchronisierte und lokal gespeicherte Ladesessions. '
+          'Neue Ladungen ohne Internet können erst nach Bereitstellung eines '
+          'lokalen BLE-Verlaufsbefehls von der Wallbox gelesen werden.'),
+      ],
       const SizedBox(height: 13),
       BSegment(labels: const ['7 Tage', '30 Tage', 'Jahr'],
         selected: period,
@@ -261,13 +268,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
       const SizedBox(height: 8),
       Row(children: [
         Expanded(child: BButton(label: 'CSV', icon: Icons.download_outlined,
-          onPressed: exportCsv, compact: true, filled: false)),
+          onPressed: matches.isEmpty ? null : exportCsv, compact: true, filled: false)),
         const SizedBox(width: 6),
         Expanded(child: BButton(label: 'XLSX', icon: Icons.table_chart,
-          onPressed: exportXlsx, compact: true, filled: false)),
+          onPressed: matches.isEmpty ? null : exportXlsx, compact: true, filled: false)),
         const SizedBox(width: 6),
         Expanded(child: BButton(label: 'PDF-Bericht', icon: Icons.picture_as_pdf_outlined,
-          onPressed: exportPdf, compact: true)),
+          onPressed: matches.isEmpty ? null : exportPdf, compact: true)),
       ]),
       const SizedBox(height: 8),
       BCard(padding: EdgeInsets.zero,
@@ -282,7 +289,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ]),
       ),
       const SizedBox(height: 13),
-      BNotice(widget.store.liveMode
+      BNotice(widget.store.offlineMode
+        ? 'OFFLINE: Es werden nur tatsächlich zuvor synchronisierte Sessions exportiert. Keine simulierten oder aus der Wallbox erfundenen Daten.'
+        : widget.store.liveMode
         ? 'LIVE / LESEMODUS: Es werden nur abgeschlossene, vom Backend gelesene Sessions exportiert. Keine eichrechtliche Bestätigung.'
         : 'Die Demo-Exporte verwenden nur angezeigte, gefilterte Daten. Echte Ladesessions werden später sicher vom Backend geladen.'),
     ]);
@@ -302,8 +311,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
             s.date.minute.toString().padLeft(2, '0'),
           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
-        Text(widget.store.visibleChargers.firstWhere((c) => c.id == s.chargerId,
-            orElse: () => widget.store.visibleChargers.first).name + ' · ' +
+        Text((widget.store.visibleChargers.where((c) => c.id == s.chargerId).isEmpty
+          ? s.chargerId : widget.store.visibleChargers.firstWhere((c) => c.id == s.chargerId).name) + ' · ' +
           s.durationMinutes.toString() + ' min',
           style: TextStyle(fontSize: 9, color: BlitzStyle.muted(context))),
         const SizedBox(height: 5),
