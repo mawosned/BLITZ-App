@@ -216,8 +216,8 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
                       () { widget.store.setOfflineMode(true); }),
                   ] else ...[
                     methodCard(Icons.bluetooth_searching,
-                      'Bluetooth-Demo starten',
-                      'Simulierte Wallbox suchen',
+                      'Über Bluetooth suchen',
+                      'Simulierte Wallbox suchen (Demo)',
                       startBluetooth),
                     const SizedBox(height: 13),
                     methodCard(Icons.qr_code_scanner,
