@@ -27,6 +27,6 @@ void main() {
     expect(OfflineSetupCode.tryParse(
       'blitz://setup?v=1&sn=ks0117226110001&key=a%0Ab'), isNull);
     expect(OfflineSetupCode.tryParse(
-      'blitz://setup?v=1&sn=ks0117226110001&key=${'x' * 129}'), isNull);
+      'blitz://setup?v=1&sn=ks0117226110001&key=${List.filled(129, 'x').join()}'), isNull);
   });
 }
