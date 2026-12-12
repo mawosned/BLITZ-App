@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
@@ -7,8 +8,10 @@ import '../services/ble/flosa_protocol.dart';
 import '../services/ble/offline_setup_code.dart';
 import '../ui/brand.dart';
 import '../services/consumer_api.dart';
+import '../services/commissioning.dart';
+import '../services/pilot_registration.dart';
+import '../config/build_config.dart';
 
-/// Local commissioning only. No fake cloud registration or dashboard success.
 class BleProvisioningScreen extends StatefulWidget {
   const BleProvisioningScreen({super.key, this.setupCode});
   final OfflineSetupCode? setupCode;
@@ -18,52 +21,54 @@ class BleProvisioningScreen extends StatefulWidget {
 class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
   final consumer = ConsumerApi();
   final activation = TextEditingController();
+  final portalEmail = TextEditingController(), portalPassword = TextEditingController(),
+      model = TextEditingController(), maximum = TextEditingController(),
+      limit = TextEditingController();
+  static const ownerPilot = BlitzBuildConfig.blePilot && !BlitzBuildConfig.demoOnly &&
+      BlitzBuildConfig.liveControlsEnabled;
   String? completedCharger;
   String? recoveryCode;
-  Future<void> commission() async {
-    final name = device?.name ?? '';
-    if (!name.toLowerCase().startsWith('ble_') || name.length <= 4) {
-      throw StateError('Seriennummer fehlt');
+  String? completedSerial;
+  Future<void> commission({bool checkOnly = false}) async {
+    final name = device?.name.trim() ?? '';
+    if (!RegExp(r'^ble_(ks|yt)[0-9]{13}$', caseSensitive: false).hasMatch(name)) {
+      throw const BlePilotException('Keine unterstützte Flosa-Seriennummer gefunden.');
     }
     final serial = name.substring(4);
-    final proof = await consumer.commissioningProof(serial);
-    if (!mounted) return;
-    setState(() => status = 'Wallbox bei ChargeVisor registrieren …');
-    final plan = await consumer.start(serial, activation.text.trim(), proof);
-    final id = plan['provisioningId'] as String;
-    final ocpp = plan['ocpp'] as Map<String, dynamic>;
-    final settings = OcppBleConfig(host: ocpp['host'] as String,
-      port: ocpp['port'] as int, path: ocpp['path'] as String,
-      user: ocpp['username'] as String, password: ocpp['password'] as String,
-      wss: ocpp['wss'] == true);
-    if (!settings.wss) throw StateError('WSS erforderlich');
-    if (!mounted) return;
-    setState(() => status = 'OCPP-Konfiguration übertragen …');
-    var state = await consumer.status(id, proof);
-    if (state['status'] != 'boot_verified' && state['status'] != 'completed') {
-      if (!await client.verifyOcpp(protocol(), settings)) {
-        await client.writeOcpp(protocol(), settings);
-        if (!await client.verifyOcpp(protocol(), settings)) {
-          throw StateError('OCPP-Konfiguration nicht bestätigt');
+    if (widget.setupCode != null && widget.setupCode!.serial != serial.toLowerCase()) {
+      throw const BlePilotException('Gerätekennung und Einrichtungscode passen nicht zusammen.');
+    }
+    final result = await Commissioning(consumer).connect(
+      serial: serial,
+      register: checkOnly ? null : () async {
+        if (activation.text.trim().isNotEmpty) return activation.text.trim();
+        if (!ownerPilot) throw const BlePilotException('Interner Consumer-Pilot erforderlich.');
+        setState(() => status = 'Wallbox bei ChargeVisor registrieren …');
+        final transport = http.Client();
+        try {
+          final result = await PilotRegistration(transport).register(
+            email: portalEmail.text.trim(), password: portalPassword.text,
+            serial: serial, model: model.text.trim(),
+            maximum: int.tryParse(maximum.text.trim()) ?? 0,
+            limit: int.tryParse(limit.text.trim()) ?? 0,
+          );
+          await consumer.saveRegistration(serial, result);
+          return result;
+        } finally {
+          transport.close();
+          if (mounted) portalPassword.clear();
         }
-      }
-      if (!mounted) return;
-      setState(() => status = 'Warte auf ChargeVisor BootNotification …');
-      for (var attempt = 0; attempt < 30 && mounted; attempt++) {
-        state = await consumer.status(id, proof);
-        if (state['status'] == 'boot_verified' || state['status'] == 'completed') break;
-        await Future<void>.delayed(const Duration(seconds: 2));
-      }
-    }
-    if (!mounted) return;
-    if (state['status'] != 'boot_verified' && state['status'] != 'completed') {
-      setState(() => status = 'Noch keine bestätigte Cloud-Verbindung. Einrichtung erneut fortsetzen.');
-      return;
-    }
-    final result = await consumer.complete(id, proof);
-    if (result['status'] != 'completed') throw StateError('Aktivierung nicht abgeschlossen');
-    if (!mounted) return;
+      },
+      matches: (config) => client.verifyOcpp(protocol(), config),
+      write: (config) => client.writeOcpp(protocol(), config),
+      active: () => mounted,
+      report: (message) => setState(() => status = message),
+    );
+    if (!mounted || result == null) return;
+    if (result['status'] != 'completed') throw const BlePilotException('Aktivierung nicht abgeschlossen.');
+    activation.clear();
     setState(() {
+      completedSerial = serial;
       completedCharger = result['chargerId'] as String;
       recoveryCode = result['recoveryCode'] as String;
       status = 'Wallbox mit ChargeVisor verbunden und aktiviert.';
@@ -88,7 +93,7 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
   void _linkChanged() {
     if (!mounted) return;
     setState(() {
-      if (_client != null && !_client!.connected && device != null && !busy) {
+      if (_client != null && !_client!.connected && device != null && !busy && completedCharger == null) {
         error = true;
         status = 'Bluetooth wurde unterbrochen. Falls du gerade WLAN-Daten '
           'übertragen hast, ist noch offen, ob die Wallbox sie angenommen hat. '
@@ -124,6 +129,10 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
     try { await action(); }
     on BlePilotException catch (e) {
       if (mounted) setState(() { status = e.message; error = true; });
+    } on ConsumerApiException catch (e) {
+      if (mounted) setState(() { status = e.message; error = true; });
+    } on TimeoutException {
+      if (mounted) setState(() { status = 'Zeitüberschreitung. Zuerst Verbindungsstatus prüfen.'; error = true; });
     } catch (_) {
       if (mounted) setState(() {
         status = 'Aktion fehlgeschlagen. Eingaben, Gerätezugang und Verbindung prüfen.';
@@ -147,6 +156,9 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
     }
     for (final field in [keyInput, ssid, wifiPassword, host, port, path, user, password]) {
       field.dispose();
+    }
+    for (final controller in [portalEmail, portalPassword, model, maximum, limit]) {
+      controller.dispose();
     }
     activation.dispose();
     consumer.dispose();
@@ -197,7 +209,7 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
             const BNotice('BLE-Einrichtung ist nur auf iOS und Android verfügbar.', warning: true),
           action('Wallbox in der Nähe suchen', () async {
             devices = []; otherDevices = []; scanTotal = 0; scanUnnamed = 0;
-            device = null; clearVerification();
+            device = null; activation.clear(); clearVerification();
             keyInput.text = widget.setupCode?.bleKey ?? ''; wifiPassword.clear(); password.clear();
             status = 'Bluetooth-Suche läuft …';
             final result = await client.scan();
@@ -237,6 +249,10 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
               onTap: busy || !confirmed ? null : () => run(() async {
                 clearVerification();
                 keyInput.text = widget.setupCode?.bleKey ?? ''; wifiPassword.clear(); password.clear();
+                if (device?.id != found.id) {
+                  activation.clear(); portalPassword.clear();
+                  model.clear(); maximum.clear(); limit.clear();
+                }
                 device = found;
                 await client.connect(found);
                 final serial = found.name.toLowerCase().replaceFirst('ble_', '');
@@ -245,9 +261,16 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                 if (widget.setupCode == null && saved?.serial == serial) {
                   keyInput.text = saved!.bleKey;
                 }
-                if (mounted) setState(() => status = keyInput.text.isEmpty
-                  ? 'BLE verbunden. Geräteschlüssel eingeben.'
-                  : 'BLE verbunden. Gespeicherter Gerätezugang verfügbar.');
+                if (keyInput.text.isNotEmpty && (widget.setupCode == null || widget.setupCode!.serial == serial)) {
+                  final result = await client.network(protocol());
+                  if (!mounted) return;
+                  setState(() {
+                    network = result;
+                    status = 'Netzwerkstatus gelesen. Bei aktivem WLAN direkt mit ChargeVisor verbinden.';
+                  });
+                } else {
+                  setState(() => status = 'BLE verbunden. Geräteschlüssel eingeben.');
+                }
               })),
           if (showDiagnostics && otherDevices.isNotEmpty) ...[
             const BHeading('Andere BLE-Geräte',
@@ -279,6 +302,10 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                   if (proceed != true || !mounted) return;
                   clearVerification();
                   keyInput.text = widget.setupCode?.bleKey ?? ''; wifiPassword.clear(); password.clear();
+                  if (device?.id != found.id) {
+                    activation.clear(); portalPassword.clear();
+                    model.clear(); maximum.clear(); limit.clear();
+                  }
                   device = found;
                   await client.connect(found, allowDiagnosticCandidate: true);
                   if (mounted) setState(() {
@@ -328,6 +355,22 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
               ]),
             const Divider(),
             const BHeading('Netzwerk'),
+            const BNotice('In der FRITZ!Box bereits aktiv? Nur den Netzwerkstatus auslesen. Das WLAN-Passwort kann leer bleiben.'),
+            action('Netzwerkstatus auslesen', () async {
+              final result = await client.network(protocol());
+              final serial = device?.name.toLowerCase().replaceFirst('ble_', '') ?? '';
+              if (RegExp(r'^(ks|yt)[0-9]{13}$').hasMatch(serial)) {
+                try {
+                  await OfflineSetupCredentials().save(
+                    OfflineSetupCode(serial: serial, bleKey: keyInput.text));
+                } catch (_) {
+                  // Secure storage unavailable; keep the active BLE session.
+                }
+              }
+              if (mounted) setState(() {
+                network = result; status = 'Netzwerkstatus gelesen. Noch kein Cloud-Nachweis.';
+              });
+            }, enabled: canRead),
             BSegment(labels: const ['WLAN', 'Ethernet'], selected: useWifi ? 0 : 1,
               onSelected: (index) {
                 if (!busy) setState(() { useWifi = index == 0; network = null; wifiWritten = false; });
@@ -342,10 +385,20 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                 wifiWritten = false; network = null;
                 try {
                   await client.writeWifi(protocol(), ssid.text, wifiPassword.text);
+                  if (!mounted) return;
+                  wifiPassword.clear();
+                  BleNetworkStatus? observed;
+                  try {
+                    observed = await client.network(protocol());
+                  } on BlePilotException {
+                    // A Wi-Fi restart can break the BLE connection.
+                  }
                   if (mounted) setState(() {
                     wifiWritten = true;
-                    status = 'WLAN-Befehl von der Wallbox beantwortet. '
-                      'Netzwerkstatus separat prüfen.';
+                    network = observed;
+                    status = observed?.type == 1 && observed?.ssid == ssid.text
+                        ? 'WLAN-Name bestätigt. Aktive Verbindung im Router prüfen.'
+                        : 'WLAN-Befehl bestätigt. Netzwerkstatus bitte erneut auslesen.';
                   });
                 } on BleUnexpectedReplyException catch (reply) {
                   // The observed cmd=0 is undocumented, NOT proof of failure
@@ -357,6 +410,7 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                     // A read timeout may still close BLE. No automatic retry.
                   }
                   if (mounted) setState(() {
+                    wifiPassword.clear();
                     network = observed;
                     wifiWritten = false;
                     error = true;
@@ -383,21 +437,6 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
             ] else
               const BNotice('LAN-Kabel anschließen. Dokumentiert ist nur das '
                 'Auslesen von Ethernet, keine DHCP-/IP-Konfiguration.'),
-            action('Netzwerkstatus auslesen', () async {
-              final result = await client.network(protocol());
-              final serial = device?.name.toLowerCase().replaceFirst('ble_', '') ?? '';
-              if (RegExp(r'^(ks|yt)[0-9]{13}$').hasMatch(serial)) {
-                try {
-                  await OfflineSetupCredentials().save(
-                    OfflineSetupCode(serial: serial, bleKey: keyInput.text));
-                } catch (_) {
-                  // Secure storage unavailable; keep the active BLE session.
-                }
-              }
-              if (mounted) setState(() {
-                network = result; status = 'Netzwerkstatus gelesen. Noch kein Cloud-Nachweis.';
-              });
-            }, enabled: canRead),
             if (network != null)
               BCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Verbindungsart: ' + (switch (network!.type) {
@@ -412,14 +451,30 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
               ])),
             const Divider(),
             const BHeading('ChargeVisor verbinden', subtitle: 'Automatische OCPP-Einrichtung'),
-            field(activation, 'Individueller Aktivierungscode', secret: true),
-            action('Automatisch verbinden', commission,
-              enabled: canRead && network != null && activation.text.trim().isNotEmpty && completedCharger == null),
+            BNotice(status, warning: error),
+            if (completedCharger == null) ...[
+              if (ownerPilot) ...[
+                Text('Musterbox ${device!.name.replaceFirst(RegExp(r"^ble_", caseSensitive: false), "")}'),
+                const BNotice('Nur bei der ersten Registrierung ausfüllen. Verwende dein ChargeVisor-Superadmin-Konto. Die App legt die Box an und überträgt die OCPP-Daten.'),
+                field(portalEmail, 'ChargeVisor E-Mail', keyboard: TextInputType.emailAddress),
+                field(portalPassword, 'ChargeVisor-Passwort', secret: true, rebuildWhileTyping: false),
+                field(model, 'Modell laut Typenschild'),
+                field(maximum, 'Nennstrom je Phase (16 oder 32 A)', keyboard: TextInputType.number),
+                field(limit, 'Freigegebene Installationsgrenze (A)', keyboard: TextInputType.number),
+              ],
+              ExpansionTile(title: const Text('Bereits registrierte Box'),
+                children: [field(activation, 'Vorhandener Aktivierungscode', secret: true)]),
+              action('Automatisch verbinden', () => commission(),
+                enabled: canRead && network != null && (ownerPilot || activation.text.trim().isNotEmpty)),
+            ],
+            if (completedCharger == null)
+              action('Verbindungsstatus prüfen', () => commission(checkOnly: true), enabled: confirmed),
             if (completedCharger != null) ...[
               const BNotice('Wallbox aktiviert. Bewahre den Wiederherstellungscode außerhalb des Smartphones sicher auf.'),
               SelectableText(recoveryCode ?? ''),
               action('Wiederherstellungscode gesichert – zum Dashboard', () async {
-                if (mounted) Navigator.of(context).pop(completedCharger);
+                await consumer.clearProof(completedSerial!);
+                if (context.mounted) Navigator.of(context).pop(completedCharger);
               }),
             ],
             const Divider(),

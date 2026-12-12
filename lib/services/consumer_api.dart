@@ -4,7 +4,20 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 class ConsumerApiException implements Exception {
-  ConsumerApiException(this.status);
+  ConsumerApiException(this.status, [this.code]);
+  final String? code;
+  String get message => switch (code) {
+    'POSSESSION_REQUIRED' => 'ChargeVisor erkennt Seriennummer und Aktivierungscode nicht. Registrierung prüfen.',
+    'ACTIVATION_IN_PROGRESS' => 'Einrichtung läuft bereits. Am ursprünglichen Smartphone fortsetzen.',
+    'WSS_NOT_CONFIGURED' => 'Bei ChargeVisor fehlt die sichere OCPP-Adresse.',
+    'BOOT_REQUIRED' => 'Wallbox nicht mehr online. OCPP-Anmeldung erneut prüfen.',
+    _ => switch (status) {
+      401 => 'ChargeVisor-Anmeldung abgelaufen. Zugang prüfen.',
+      410 => 'Einrichtung abgelaufen. Mit dem Aktivierungscode neu starten.',
+      429 => 'Zu viele Anfragen. Bitte eine Minute warten.',
+      _ => 'ChargeVisor meldet HTTP $status. Verbindung und Einrichtung prüfen.',
+    },
+  };
   final int status;
   @override
   String toString() => 'Consumer API: HTTP $status';
@@ -33,10 +46,19 @@ class ConsumerApi {
       req.headers['Content-Type'] = 'application/json';
       req.body = jsonEncode(body);
     }
-    final response = await http.Response.fromStream(await _client.send(req))
+    final response = await _client.send(req).then(http.Response.fromStream)
         .timeout(const Duration(seconds: 40));
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ConsumerApiException(response.statusCode);
+      String? code;
+      try {
+        final data = jsonDecode(response.body);
+        if (data is Map && data['error'] is Map && data['error']['code'] is String) {
+          code = data['error']['code'] as String;
+        }
+      } on FormatException {
+        // Do not display arbitrary proxy responses.
+      }
+      throw ConsumerApiException(response.statusCode, code);
     }
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
@@ -108,11 +130,11 @@ class ConsumerApi {
   Future<Map<String, dynamic>> start(String serial, String activation,
       String proof) async {
     final existing = await session();
-    return request('POST', 'provisioning/start',
-      bearer: existing?['accessToken'] as String?, body: {
-        'serialNumber': serial, 'activationCode': activation,
-        'provisioningSecret': proof,
-      });
+    final body = {'serialNumber': serial, 'activationCode': activation,
+        'provisioningSecret': proof};
+    return existing == null
+        ? request('POST', 'provisioning/start', body: body)
+        : authorized('POST', 'provisioning/start', body: body);
   }
 
   Future<Map<String, dynamic>> status(String id, String proof) =>
@@ -126,8 +148,26 @@ class ConsumerApi {
     return result;
   }
 
-  Future<void> clearProof(String serial) =>
-      _storage.delete(key: 'consumer_pending_$serial');
+  Future<String?> registration(String serial) =>
+      _storage.read(key: 'consumer_registration_$serial');
+
+  Future<void> saveRegistration(String serial, String value) =>
+      _storage.write(key: 'consumer_registration_$serial', value: value);
+
+  Future<void> clearRegistration(String serial) =>
+      _storage.delete(key: 'consumer_registration_$serial');
+
+  Future<String?> pendingId(String serial) =>
+      _storage.read(key: 'consumer_id_$serial');
+
+  Future<void> rememberId(String serial, String id) =>
+      _storage.write(key: 'consumer_id_$serial', value: id);
+
+  Future<void> clearProof(String serial) async {
+    await _storage.delete(key: 'consumer_registration_$serial');
+    await _storage.delete(key: 'consumer_id_$serial');
+    await _storage.delete(key: 'consumer_pending_$serial');
+  }
 
   void dispose() => _client.close();
 }
