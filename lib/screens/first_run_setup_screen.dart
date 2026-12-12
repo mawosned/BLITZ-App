@@ -40,10 +40,19 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
         continue;
       }
       scanningCode = true;
-      await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => BleProvisioningScreen(setupCode: code)));
+      await openConsumerSetup(code);
       if (mounted) setState(() { scanningCode = false; step = _SetupStep.choice; });
       return;
+    }
+  }
+
+  Future<void> openConsumerSetup([OfflineSetupCode? code]) async {
+    final id = await Navigator.of(context).push(MaterialPageRoute<String>(
+      builder: (_) => BleProvisioningScreen(setupCode: code)));
+    if (!mounted || id == null) return;
+    if (!await widget.store.finishConsumerSetup(id) && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Aktiviert, aber Dashboard noch nicht erreichbar. App erneut öffnen.')));
     }
   }
 
@@ -202,8 +211,7 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
                     methodCard(Icons.bluetooth_searching,
                       'Wallbox über Bluetooth suchen',
                       'Echte BLITZ Wallbox verbinden und einrichten',
-                      () => Navigator.of(context).push(MaterialPageRoute<void>(
-                        builder: (_) => const BleProvisioningScreen()))),
+                      () => openConsumerSetup()),
                     const SizedBox(height: 13),
                     methodCard(Icons.qr_code_scanner,
                       'QR-Code scannen',
