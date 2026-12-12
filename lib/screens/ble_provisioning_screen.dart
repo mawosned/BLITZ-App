@@ -273,11 +273,32 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                     status = 'WLAN-Befehl von der Wallbox beantwortet. '
                       'Netzwerkstatus separat prüfen.';
                   });
-                } on BlePilotException {
+                } on BleUnexpectedReplyException catch (reply) {
+                  // The observed cmd=0 is undocumented, NOT proof of failure
+                  // or success. Preserve BLE and read back without resending.
+                  BleNetworkStatus? observed;
+                  try {
+                    observed = await client.network(protocol());
+                  } on BlePilotException {
+                    // A read timeout may still close BLE. No automatic retry.
+                  }
                   if (mounted) setState(() {
-                    status = 'Keine sichere WLAN-Schreibbestätigung. '
-                      'Die Wallbox könnte die Bluetooth-Verbindung während '
-                      'der Netzwerkeinrichtung unterbrochen haben. '
+                    network = observed;
+                    wifiWritten = false;
+                    error = true;
+                    status = 'WLAN-Befehl ${reply.command}: Die Wallbox antwortete '
+                      'mit CMD ${reply.received} statt CMD ${reply.expected}. '
+                      'Das ist von Flosa nicht dokumentiert. '
+                      + (observed != null
+                        ? 'Netzwerkstatus wurde über Bluetooth erneut gelesen. '
+                          'Prüfe die tatsächliche WLAN-Verbindung am Router. '
+                        : 'Netzwerkstatus konnte nicht erneut gelesen werden. ')
+                      + 'Bitte nicht mehrfach ungeprüft übertragen.';
+                  });
+                  return;
+                } on BlePilotException catch (e) {
+                  if (mounted) setState(() {
+                    status = e.message + ' Keine sichere WLAN-Schreibbestätigung. '
                       'Bitte wieder verbinden und zuerst Netzwerkstatus auslesen. '
                       'WLAN-Daten nicht ungeprüft erneut übertragen.';
                     error = true;
