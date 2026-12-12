@@ -125,6 +125,11 @@ class BlitzDemoStore extends ChangeNotifier {
       if (liveChargers.isEmpty) return;
       liveMode = true;
       activeChargerId = liveChargers.first.id;
+      if (BlitzBuildConfig.blePilot) {
+        firstRunComplete = true;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(firstRunKey, true);
+      }
       await refreshLive();
       _liveRefresh?.cancel();
       _liveRefresh = Timer.periodic(const Duration(seconds: 15), (_) {
@@ -139,6 +144,19 @@ class BlitzDemoStore extends ChangeNotifier {
       liveLoading = false;
       notifyListeners();
     }
+  }
+
+  Future<bool> finishConsumerSetup(String id) async {
+    await setOfflineMode(false);
+    await restoreLive();
+    if (!liveMode || !liveChargers.any((c) => c.id == id)) return false;
+    activeChargerId = id;
+    firstRunComplete = true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(firstRunKey, true);
+    notifyListeners();
+    await refreshLive();
+    return true;
   }
 
   Future<void> finishFirstRun({String model = 'BLITZ 11'}) async {
@@ -379,7 +397,7 @@ class BlitzDemoStore extends ChangeNotifier {
     liveCurrentMessage = 'OCPP SetChargingProfile: $amps A angefordert…';
     notifyListeners();
     try {
-      final reply = duringTransaction
+      final reply = (duringTransaction || BlitzBuildConfig.blePilot)
         ? await liveApi.setCurrentLimit(cpId, amps)
         : await liveApi.operatorMutation(
             '/chargers/${Uri.encodeComponent(cpId)}/ops/default-current',
@@ -391,7 +409,7 @@ class BlitzDemoStore extends ChangeNotifier {
       }
       liveRequestedAmps = amps;
       liveSelectedAmps = amps;
-      liveCurrentMessage = duringTransaction
+      liveCurrentMessage = (duringTransaction || BlitzBuildConfig.blePilot)
         ? '$amps A von OCPP für laufende Ladung angenommen; Ist-Wert prüfen.'
         : '$amps A als OCPP-Standard für kommende Ladevorgänge angenommen.';
       await refreshLive();
@@ -446,12 +464,12 @@ class BlitzDemoStore extends ChangeNotifier {
       final m = raw as Map<String, dynamic>;
       final id = m['charge_point_id']?.toString() ?? '';
       return BlitzCharger(
-        id: id, name: id, serial: id,
+        id: id, name: (m['name'] ?? id).toString(), serial: (m['serial'] ?? id).toString(),
         model: (m['model'] ?? m['vendor'] ?? 'OCPP 1.6J').toString(),
         online: m['online'] == true,
         ocppStatus: (m['connector_status'] ?? m['ocpp_status'] ?? m['status'])?.toString(),
-        firmware: '–',
-        maxKw: 11, maxAmps: 16,
+        firmware: (m['firmware'] ?? '–').toString(),
+        maxKw: (m['max_kw'] as num?)?.toDouble() ?? 11, maxAmps: (m['max_amps'] as num?)?.toInt() ?? 16,
         lastSeen: m['last_seen']?.toString() ?? 'unbekannt',
       );
     }).where((c) => c.id.isNotEmpty).toList();
