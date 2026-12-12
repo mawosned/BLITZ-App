@@ -32,20 +32,33 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
     if (widget.setupCode != null && widget.setupCode!.serial != serial.toLowerCase()) {
       throw const BlePilotException('Gerätekennung und Einrichtungscode passen nicht zusammen.');
     }
-    final result = await Commissioning(consumer).connect(
-      serial: serial,
-      deviceKey: checkOnly ? null : keyInput.text,
-      matches: (config) => client.verifyOcpp(protocol(), config),
-      write: (config) => client.writeOcpp(protocol(), config),
-      active: () => mounted,
-      report: (message) => setState(() => status = message),
-    );
+    final ble = client;
+    final Map<String, dynamic>? result;
+    try {
+      result = await Commissioning(consumer).connect(
+        serial: serial,
+        deviceKey: checkOnly ? null : keyInput.text,
+        matches: (config) => ble.verifyOcpp(protocol(), config),
+        write: (config) => ble.writeOcpp(protocol(), config),
+        active: () => mounted,
+        trace: ble.traceOcpp,
+        report: (message) => setState(() => status = message),
+      );
+    } on ConsumerApiException catch (e) {
+      ble.traceOcpp(OcppStep.failed, httpStatus: e.status);
+      rethrow;
+    } catch (_) {
+      ble.traceOcpp(OcppStep.failed);
+      rethrow;
+    }
     if (!mounted || result == null) return;
     if (result['status'] != 'completed') throw const BlePilotException('Aktivierung nicht abgeschlossen.');
+    final chargerId = result['chargerId'] as String;
+    final recovery = result['recoveryCode'] as String;
     setState(() {
       completedSerial = serial;
-      completedCharger = result['chargerId'] as String;
-      recoveryCode = result['recoveryCode'] as String;
+      completedCharger = chargerId;
+      recoveryCode = recovery;
       status = 'Wallbox mit ChargeVisor verbunden und aktiviert.';
     });
   }
@@ -95,9 +108,24 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
   String status = 'Starte mit der Bluetooth-Suche.';
   FlosaProtocol protocol() => FlosaProtocol(key: keyInput.text,
     includeReadTimestamp: includeReadTimestamp, ocppSignatureSpace: ocppSpace);
-  OcppBleConfig config() => OcppBleConfig(host: host.text.trim(),
-    port: int.tryParse(port.text) ?? 0, path: path.text.trim(),
-    user: user.text.trim(), password: password.text);
+  OcppBleConfig config() {
+    final id = user.text.trim();
+    var base = path.text.trim();
+    if (base == '/ocpp/$id' || base == '/ocpp' || base == 'ocpp/$id') {
+      base = 'ocpp';
+    }
+    if (base.startsWith('/') || base.endsWith('/') ||
+        base.startsWith('ocpp/') || base.contains('//')) {
+      throw const BlePilotException('Nur den Basispfad ohne Schrägstriche am Rand und ohne Geräte-ID eingeben.');
+    }
+    try {
+      return OcppBleConfig(host: host.text.trim(),
+        port: int.tryParse(port.text) ?? 0, path: base,
+        user: id, password: password.text);
+    } on ArgumentError {
+      throw const BlePilotException('Server, Port und Pfad prüfen. Geräte-ID und Passwort dürfen jeweils höchstens 20 Zeichen enthalten.');
+    }
+  }
   Future<void> run(Future<void> Function() action) async {
     if (busy) return;
     setState(() { busy = true; error = false; });
@@ -448,12 +476,12 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
             ExpansionTile(title: const Text('Manuelle OCPP-Diagnose'), children: [
             const BHeading('OCPP-Testverbindung', subtitle: 'Manuell provisionierte Teststation'),
             const BNotice('Nur individuell erstellte Testzugangsdaten verwenden. '
-              'Pfad und Charge Point ID aus ChargeVisor übernehmen. '
+              'Für ChargeVisor den Basispfad ocpp und die Geräte-ID getrennt eingeben. '
               'Keine produktiven Stations-IDs. Ausschließlich WSS.'),
             const SizedBox(height: 10),
             field(host, 'Server (Hostname)', changed: invalidateOcpp),
             field(port, 'Port', keyboard: TextInputType.number, changed: invalidateOcpp),
-            field(path, 'Serverpfad (genau laut Teststation)', changed: invalidateOcpp),
+            field(path, 'Basispfad (z. B. ocpp)', changed: invalidateOcpp),
             field(user, 'OCPP-Benutzer / Charge Point ID', changed: invalidateOcpp),
             field(password, 'OCPP-Testpasswort', secret: true, changed: invalidateOcpp),
             action('Vorhandene OCPP-Konfiguration auslesen', () async {
@@ -512,8 +540,8 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
           BNotice(status, warning: error),
           const SizedBox(height: 8),
           ExpansionTile(
-            title: const Text('Bluetooth-Diagnose'),
-            subtitle: const Text('Nur Befehle, Antwortcodes, Dauer und Fehler – ohne Passwörter'),
+            title: const Text('Bluetooth- und OCPP-Diagnose'),
+            subtitle: const Text('Befehle, Antwortcodes, Feldvergleich und Cloud-Status ohne Zugangsdaten'),
             children: [
               ValueListenableBuilder<List<String>>(
                 valueListenable: client.diagnostics,
@@ -526,7 +554,7 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                     TextButton.icon(
                       onPressed: events.isEmpty ? null : () async {
                         await Clipboard.setData(ClipboardData(
-                          text: 'BLITZ BLE Diagnose (ohne Nutzdaten)\n' + events.join('\n')));
+                          text: 'BLITZ BLE/OCPP Diagnose (ohne Nutzdaten)\n' + events.join('\n')));
                       },
                       icon: const Icon(Icons.copy),
                       label: const Text('Diagnose kopieren'),

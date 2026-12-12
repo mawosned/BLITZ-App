@@ -27,6 +27,31 @@ void main() {
     expect(message['t'], '251217162118');
     expect((message['sign'] as String).length, 8);
   });
+  test('CMD 34 signs the Flosa base path and encodes a numeric port', () {
+    const id = 'blz-test';
+    final config = OcppBleConfig(host: 'example.test', port: 443,
+      path: OcppBleConfig.chargeVisorBase('/ocpp/$id', id),
+      user: id, password: 'fake-secret');
+    final json = jsonEncode(FlosaProtocol(key: 'fixture').ocpp(config, date));
+    expect(json, '{"cmd":34,"server":"example.test","server_port":443,'
+        '"server_path":"ocpp","server_wss":2,"server_user":"blz-test",'
+        '"server_pwd":"fake-secret","ocpp_ver":1,"t":"251217162118","sign":"8498948d"}');
+    final data = jsonDecode(json) as Map<String, dynamic>;
+    expect('/${data['server_path']}/${data['server_user']}', '/ocpp/$id');
+    expect(config.matches({...data, 'cmd': 37, 'server_port': '443'}), isTrue);
+    final labels = config.differences({...data, 'cmd': 37,
+      'server_path': '/ocpp/$id', 'server_user': 'private-id',
+      'server_pwd': 'private-value', 'ocpp_ver': 2});
+    expect(labels, ['Pfad', 'Geräte-ID', 'Passwort unbestätigt', 'OCPP-Version']);
+  });
+  test('reject malformed or ambiguous ChargeVisor routes before writing', () {
+    for (final path in ['/ocpp/other', '//ocpp/id', '/ocpp/id/id',
+        '/ocpp/id/', '/ocpp/../id', '/ocpp/id?x=1']) {
+      expect(() => OcppBleConfig.chargeVisorBase(path, 'id'), throwsFormatException);
+    }
+    expect(() => OcppBleConfig(host: 'example.test', port: 443, path: 'ocpp',
+      user: 'id', password: 'a' * 21), throwsArgumentError);
+  });
   test('read compatibility and WSS readback', () {
     expect(FlosaProtocol(key: 'test', includeReadTimestamp: true).read(36, date)['t'],
       '251217162118');
