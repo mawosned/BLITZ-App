@@ -33,6 +33,15 @@ class FlosaBleClient {
   bool _connected = false;
   final _buffer = BleJsonResponse();
   final ValueNotifier<bool> link = ValueNotifier(false);
+  // Only metadata is kept in memory; no payloads, names, credentials or keys.
+  final ValueNotifier<List<String>> diagnostics = ValueNotifier(const []);
+  void _trace(String event) {
+    final time = DateTime.now().toIso8601String().substring(11, 19);
+    final items = [...diagnostics.value, time + ' · ' + event];
+    diagnostics.value = items.length > 50
+        ? items.sublist(items.length - 50) : items;
+  }
+  void clearDiagnostics() => diagnostics.value = const [];
   static bool get supported => !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
        defaultTargetPlatform == TargetPlatform.iOS);
@@ -117,7 +126,9 @@ class FlosaBleClient {
     await _permissions();
     if (gen != _generation) throw const BlePilotException('Verbindung abgebrochen.');
     final ready = Completer<void>();
+    _trace('BLE: Verbindung wird aufgebaut');
     void failed() {
+      _trace('BLE: unerwartet getrennt / Verbindungsfehler');
       _connected = false;
       _characteristic = null;
       link.value = false;
@@ -162,6 +173,7 @@ class FlosaBleClient {
         throw const BlePilotException('Bluetooth-Verbindung unterbrochen.');
       }
       _characteristic = matches.single;
+      _trace('BLE: FFE0/FFE1 bereit; MTU ' + _mtu.toString());
       _notifications = _ble.subscribeToCharacteristic(matches.single).listen(
         (data) { if (gen == _generation) _receive(data); },
         onError: (Object _) {
@@ -175,6 +187,7 @@ class FlosaBleClient {
         throw const BlePilotException('BLE-Antwortkanal nicht verfügbar.');
       }
       link.value = true;
+      _trace('BLE: bereit');
     } catch (error) {
       await disconnect();
       if (error is BlePilotException) rethrow;
@@ -187,12 +200,21 @@ class FlosaBleClient {
     try {
       final message = _buffer.add(data);
       if (message == null) return;
-      if (message['cmd'] == _expected) {
+      final code = message['cmd'];
+      // Only numeric command/status metadata, NEVER response JSON.
+      final status = message['status'];
+      _trace('BLE: Antwort cmd=' + (code is int ? code.toString() : '?') +
+          (status is int ? ', status=' + status.toString() : '') +
+          ', erwartet=' + _expected.toString());
+      if (code == _expected) {
         pending.complete(message);
       } else {
         pending.completeError(const BlePilotException('Unerwartete BLE-Antwort.'));
       }
-    } catch (_) { _failPending('Ungültige BLE-Antwort.'); }
+    } catch (_) {
+      _trace('BLE: Antwortformat ungültig');
+      _failPending('Ungültige BLE-Antwort.');
+    }
   }
   void _failPending(String message) {
     final pending = _pending;
@@ -209,21 +231,40 @@ class FlosaBleClient {
     if (_pending != null) throw const BlePilotException('Ein BLE-Befehl läuft bereits.');
     final bytes = utf8.encode(jsonEncode(request));
     if (bytes.length > _mtu - 3) {
+      _trace('BLE: cmd=' + request['cmd'].toString() +
+          ' Paket zu groß (' + bytes.length.toString() + ' Bytes; MTU ' + _mtu.toString() + ')');
       throw const BlePilotException('BLE-Paket zu groß für die ausgehandelte MTU. '
           'Flosa muss das Verfahren für lange Nachrichten bestätigen.');
     }
     final pending = Completer<Map<String, dynamic>>();
     _pending = pending; _expected = expected; _buffer.clear();
+    final cmd = request['cmd'].toString();
+    final started = DateTime.now();
+    var writeOk = false;
+    _trace('BLE: cmd=' + cmd + ' senden (' + bytes.length.toString() +
+        ' Bytes), Antwort ' + expected.toString() + ' erwartet');
     try {
       final response = pending.future.timeout(const Duration(seconds: 12));
       final write = Future<void>.sync(() => _ble.writeCharacteristicWithResponse(
-        characteristic, value: bytes)).timeout(const Duration(seconds: 10));
+        characteristic, value: bytes)).timeout(const Duration(seconds: 10))
+        .then((_) {
+          writeOk = true;
+          _trace('BLE: cmd=' + cmd + ' GATT-Schreiben bestätigt');
+        });
       final result = await Future.wait<dynamic>([response, write], eagerError: true);
+      _trace('BLE: cmd=' + cmd + ' bestätigt, nach ' +
+          DateTime.now().difference(started).inMilliseconds.toString() + ' ms');
       return result.first as Map<String, dynamic>;
-    } catch (_) {
+    } catch (e) {
+      final reason = e is TimeoutException ? 'Zeitüberschreitung'
+          : e is BlePilotException ? 'BLE-Antwortfehler' : 'GATT-/Plattformfehler';
+      _trace('BLE: cmd=' + cmd + ' Fehler=' + reason +
+          ', Schreibbestätigung=' + (writeOk ? 'JA' : 'NEIN') +
+          ', nach ' + DateTime.now().difference(started).inMilliseconds.toString() + ' ms');
       await disconnect();
-      throw const BlePilotException('Keine bestätigte BLE-Antwort. Verbindung getrennt; '
-        'Konfiguration vor Wiederholung auslesen.');
+      throw BlePilotException('Befehl ' + cmd + ': ' + reason +
+        '. Schreibbestätigung: ' + (writeOk ? 'ja' : 'nein') +
+        '. Konfiguration vor Wiederholung auslesen.');
     } finally {
       _pending = null; _expected = null; _buffer.clear();
     }
@@ -245,6 +286,9 @@ class FlosaBleClient {
       key: response[key]?.toString() ?? ''};
   }
   Future<void> disconnect() async {
+    if (_connected || _characteristic != null) {
+      _trace('BLE: lokale Trennung angefordert');
+    }
     _generation++; _connected = false; _characteristic = null; link.value = false;
     _failPending('Bluetooth getrennt.');
     final scan = _scan, notifications = _notifications, connection = _connection;
