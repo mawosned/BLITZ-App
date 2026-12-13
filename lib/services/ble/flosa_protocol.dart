@@ -1,15 +1,27 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
+enum FlosaOcppWriteFormat {
+  androidApp(false, true),
+  androidAppWithSpace(true, true),
+  protocolV1(true, false);
+
+  const FlosaOcppWriteFormat(this.signatureSpace, this.sendsVersion);
+
+  final bool signatureSpace;
+  final bool sendsVersion;
+}
+
 /// Vendor V1.0 signature format. MD5 signing is NOT encryption.
 /// Never log requests, replies, keys, signatures or passwords.
 class FlosaProtocol {
   FlosaProtocol({required this.key, this.includeReadTimestamp = true,
-    this.ocppSignatureSpace = false}) {
+    this.ocppWriteFormat = FlosaOcppWriteFormat.androidApp}) {
     if (key.isEmpty) throw ArgumentError('Geräteschlüssel fehlt.');
   }
   final String key;
-  final bool includeReadTimestamp, ocppSignatureSpace;
+  final bool includeReadTimestamp;
+  final FlosaOcppWriteFormat ocppWriteFormat;
   static String timestamp(DateTime time) {
     String two(int value) => value.toString().padLeft(2, '0');
     return two(time.year % 100) + two(time.month) + two(time.day) +
@@ -48,10 +60,12 @@ class FlosaProtocol {
     final secure = config.wss ? 2 : 1;
     final source = '34' + config.host + port + config.path +
         secure.toString() + config.user + config.password +
-        (ocppSignatureSpace ? ' ' : '') + t;
-    return {'cmd': 34, 'server': config.host, 'server_port': config.port,
+        (ocppWriteFormat.signatureSpace ? ' ' : '') + t;
+    return {'cmd': 34, 'server': config.host,
+      'server_port': ocppWriteFormat == FlosaOcppWriteFormat.protocolV1 ? port : config.port,
       'server_path': config.path, 'server_wss': secure, 'server_user': config.user,
-      'server_pwd': config.password, 'ocpp_ver': config.ocppVersion,
+      'server_pwd': config.password,
+      if (ocppWriteFormat.sendsVersion) 'ocpp_ver': config.ocppVersion,
       't': t, 'sign': _sign(source)};
   }
 }

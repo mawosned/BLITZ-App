@@ -38,7 +38,7 @@ class FlosaScanResult {
 enum OcppStep {
   status('Verbindungsstatus abrufen'),
   start('Zugangsdaten anfordern'),
-  ready('Ziel geprüft, Port als Zahl, Basispfad ohne ID'),
+  ready('Ziel geprüft, Basispfad ohne ID'),
   skip('Einstellungen stimmen überein, kein CMD 34 nötig'),
   readback('Einstellungen nach Schreibversuch erneut lesen'),
   waiting('Warte auf BootNotification'),
@@ -325,9 +325,13 @@ class FlosaBleClient {
   }
   Future<void> writeOcpp(FlosaProtocol p, OcppBleConfig config) async {
     if (!config.wss) throw const BlePilotException('Nur WSS zulässig.');
-    _trace('OCPP · CMD 34 vorbereitet, Port numerisch, Signatur-Leerzeichen '
-        '${p.ocppSignatureSpace ? "ja" : "nein"}');
-    await _exchange(p.ocpp(config, DateTime.now()), 35);
+    final request = p.ocpp(config, DateTime.now());
+    final portFormat = request['server_port'] is int ? 'Zahl' : 'Text';
+    final versionField = request.containsKey('ocpp_ver') ? 'ja' : 'nein';
+    final signatureSpace = p.ocppWriteFormat.signatureSpace ? 'ja' : 'nein';
+    _trace('OCPP · CMD 34 vorbereitet, Port als $portFormat, '
+        'Versionsfeld $versionField, Signatur-Leerzeichen $signatureSpace');
+    await _exchange(request, 35);
   }
   Future<bool> verifyOcpp(FlosaProtocol p, OcppBleConfig config) async {
     final reply = await _exchange(p.read(36, DateTime.now()), 37);
