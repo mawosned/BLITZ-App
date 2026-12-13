@@ -265,6 +265,8 @@ class BlitzDemoStore extends ChangeNotifier {
   String? liveCurrentMessage;
   String? liveError;
   double? livePowerKw;
+  double? liveEnergyKwh;
+  int? liveDurationSeconds;
   DateTime? liveFetchedAt;
   List<BlitzCharger> liveChargers = [];
   List<BlitzSession> liveSessions = [];
@@ -323,7 +325,7 @@ class BlitzDemoStore extends ChangeNotifier {
     if (BlitzBuildConfig.demoOnly || !BlitzBuildConfig.liveControlsEnabled) {
       throw StateError('Live-Lesetest: Echte Ladebefehle sind in diesem Build gesperrt.');
     }
-    if (!liveMode || liveCommandBusy) return;
+    if (!liveMode || liveCommandBusy || liveCurrentBusy) return;
     if (liveError != null || !active.online) {
       throw StateError('Wallbox offline oder Serververbindung gestört.');
     }
@@ -335,8 +337,8 @@ class BlitzDemoStore extends ChangeNotifier {
     }
     liveCommandBusy = true;
     liveCommandMessage = stop
-      ? 'Stop-Befehl wird an die Lumina gesendet…'
-      : 'Start-Befehl wird an die Lumina gesendet…';
+      ? 'Stop-Befehl wird an die Wallbox gesendet…'
+      : 'Start-Befehl wird an die Wallbox gesendet…';
     notifyListeners();
     try {
       final reply = await liveApi.command(cpId, stop);
@@ -376,7 +378,7 @@ class BlitzDemoStore extends ChangeNotifier {
 
   void previewLiveCurrent(double amps) {
     if (!liveMode || !BlitzBuildConfig.liveControlsEnabled) return;
-    final next = amps.round().clamp(6, active.maxAmps.clamp(6, 16));
+    final next = amps.round().clamp(6, active.maxAmps.clamp(6, BlitzBuildConfig.blePilot ? 32 : 16));
     if (next != liveSelectedAmps) {
       liveSelectedAmps = next;
       notifyListeners();
@@ -392,6 +394,12 @@ class BlitzDemoStore extends ChangeNotifier {
       throw StateError('Stromregelung nur bei verbundenem Ladepunkt möglich.');
     }
     final cpId = activeChargerId;
+    if (amps < 6 || amps > active.maxAmps) {
+      throw StateError('Strom liegt außerhalb der freigegebenen Grenzen.');
+    }
+    if (BlitzBuildConfig.blePilot && !liveTransactionOpen) {
+      throw StateError('Stromregelung erst während einer laufenden Ladung möglich.');
+    }
     final duringTransaction = liveTransactionOpen;
     liveCurrentBusy = true;
     liveCurrentMessage = 'OCPP SetChargingProfile: $amps A angefordert…';
@@ -517,9 +525,18 @@ class BlitzDemoStore extends ChangeNotifier {
     try {
       await _loadLiveData();
       if (liveChargers.isNotEmpty) {
+        final target = activeChargerId;
         final raw = await liveApi.get(
-          '/chargers/${Uri.encodeComponent(activeChargerId)}/live')
+          '/chargers/${Uri.encodeComponent(target)}/live')
           as Map<String, dynamic>;
+        if (target != activeChargerId || offlineMode) return;
+        active.online = raw['online'] == true;
+        liveEnergyKwh = (raw['session_energy_kwh'] as num?)?.toDouble();
+        liveDurationSeconds = (raw['duration_seconds'] as num?)?.toInt();
+        liveSelectedAmps = liveSelectedAmps.clamp(6, active.maxAmps);
+        if (raw['ocpp_transaction_open'] != true && BlitzBuildConfig.blePilot) {
+          liveRequestedAmps = null;
+        }
         liveTransactionOpen = raw['ocpp_transaction_open'] == true;
         final connectorStatus = raw['connector_status'] ?? raw['ocpp_status'] ?? raw['status'];
         if (connectorStatus is String && connectorStatus.isNotEmpty) {
@@ -553,6 +570,8 @@ class BlitzDemoStore extends ChangeNotifier {
     } catch (e) {
       liveError = e.toString().replaceFirst('Bad state: ', '');
       livePowerKw = null;
+      liveEnergyKwh = null;
+      liveDurationSeconds = null;
       liveMeasuredAmps = null;
       liveObservedPhases = null;
       livePhaseCurrents = {};
@@ -611,6 +630,18 @@ class BlitzDemoStore extends ChangeNotifier {
       chargingElapsedSeconds = 0;
       chargingEnergyKwh = 0;
       chargingCurve.clear();
+    }
+    if (liveMode && activeChargerId != id) {
+      liveEnergyKwh = null;
+      liveDurationSeconds = null;
+      livePowerKw = null;
+      liveMeasuredAmps = null;
+      livePhaseCurrents = {};
+      liveRequestedAmps = null;
+      liveCurrentMessage = null;
+      liveCommandMessage = null;
+      liveTransactionOpen = false;
+      liveError = 'Aktueller Wallbox-Status wird geladen.';
     }
     activeChargerId = id;
     if (liveMode) refreshLive();

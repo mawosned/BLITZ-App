@@ -49,7 +49,7 @@ class FlosaProtocol {
     final source = '34' + config.host + port + config.path +
         secure.toString() + config.user + config.password +
         (ocppSignatureSpace ? ' ' : '') + t;
-    return {'cmd': 34, 'server': config.host, 'server_port': port,
+    return {'cmd': 34, 'server': config.host, 'server_port': config.port,
       'server_path': config.path, 'server_wss': secure, 'server_user': config.user,
       'server_pwd': config.password, 'ocpp_ver': config.ocppVersion,
       't': t, 'sign': _sign(source)};
@@ -57,12 +57,22 @@ class FlosaProtocol {
 }
 
 class OcppBleConfig {
+  // YclCharge assembles the URL from /<base>/<user>. Keep the full
+  // ChargeVisor endpoint for validation only. Sign the actual BLE fields.
+  static String chargeVisorBase(String endpoint, String identity) {
+    if (!RegExp(r'^[A-Za-z0-9._-]{1,20}$').hasMatch(identity) ||
+        identity == '.' || identity == '..' || endpoint != '/ocpp/$identity') {
+      throw const FormatException('Ungültiger ChargeVisor-Pfad.');
+    }
+    return 'ocpp';
+  }
+
   OcppBleConfig({required this.host, required this.port, required this.path,
     required this.user, required this.password, this.wss = true}) {
     if (!RegExp(r'^[A-Za-z0-9.-]+$').hasMatch(host) ||
         port < 1 || port > 65535 ||
         !RegExp(r'^[A-Za-z0-9._:/-]+$').hasMatch(path) ||
-        user.isEmpty || password.isEmpty) {
+        user.isEmpty || user.length > 20 || password.isEmpty || password.length > 20) {
       throw ArgumentError('OCPP-Verbindungsdaten ungültig.');
     }
   }
@@ -71,12 +81,21 @@ class OcppBleConfig {
   final bool wss;
   /// OCPP 1.6 = version 1 in the observed manufacturer BLE protocol.
   final int ocppVersion = 1;
-  bool matches(Map<String, dynamic> response) =>
-      response['cmd'] == 37 && response['server'] == host &&
-      response['server_port'].toString() == port.toString() &&
-      response['server_path'] == path &&
-      response['server_wss'].toString() == (wss ? 2 : 1).toString() &&
-      response['server_user'] == user && response['server_pwd'] == password;
+  // The result may be copied into a diagnostic report. Only fixed labels,
+  // never device-supplied values, may leave this comparison.
+  List<String> differences(Map<String, dynamic> response) => [
+    if (response['cmd'] != 37) 'Antwortcode',
+    if (response['server'] != host) 'Server',
+    if (response['server_port'].toString() != port.toString()) 'Port',
+    if (response['server_path'] != path) 'Pfad',
+    if (response['server_wss'].toString() != (wss ? 2 : 1).toString()) 'WSS',
+    if (response['server_user'] != user) 'Geräte-ID',
+    if (response['server_pwd'] != password) 'Passwort unbestätigt',
+    if (response['ocpp_ver'] != null && response['ocpp_ver'] != '' &&
+        response['ocpp_ver'].toString() != ocppVersion.toString()) 'OCPP-Version',
+  ];
+
+  bool matches(Map<String, dynamic> response) => differences(response).isEmpty;
 }
 
 /// Only non-secret network fields are exposed to the UI.

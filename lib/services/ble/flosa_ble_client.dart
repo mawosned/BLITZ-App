@@ -35,6 +35,22 @@ class FlosaScanResult {
   final List<DiscoveredDevice> candidates, otherDevices;
   final int totalSeen, unnamedCount;
 }
+enum OcppStep {
+  status('Verbindungsstatus abrufen'),
+  start('Zugangsdaten anfordern'),
+  ready('Ziel geprüft, Port als Zahl, Basispfad ohne ID'),
+  skip('Einstellungen stimmen überein, kein CMD 34 nötig'),
+  readback('Einstellungen nach Schreibversuch erneut lesen'),
+  waiting('Warte auf BootNotification'),
+  pending('Keine bestätigte Anmeldung'),
+  boot('ChargeVisor hat die OCPP-Anmeldung bestätigt'),
+  complete('Aktivierung abgeschlossen'),
+  failed('Einrichtung unterbrochen');
+
+  const OcppStep(this.label);
+  final String label;
+}
+
 class FlosaBleClient {
   final FlutterReactiveBle _ble = FlutterReactiveBle();
   StreamSubscription<DiscoveredDevice>? _scan;
@@ -54,6 +70,9 @@ class FlosaBleClient {
     final items = [...diagnostics.value, time + ' · ' + event];
     diagnostics.value = items.length > 50
         ? items.sublist(items.length - 50) : items;
+  }
+  void traceOcpp(OcppStep step, {int? httpStatus}) {
+    _trace('OCPP · ${step.label}${httpStatus == null ? "" : " (HTTP $httpStatus)"}');
   }
   void clearDiagnostics() => diagnostics.value = const [];
   static bool get supported => !kIsWeb &&
@@ -306,10 +325,18 @@ class FlosaBleClient {
   }
   Future<void> writeOcpp(FlosaProtocol p, OcppBleConfig config) async {
     if (!config.wss) throw const BlePilotException('Nur WSS zulässig.');
+    _trace('OCPP · CMD 34 vorbereitet, Port numerisch, Signatur-Leerzeichen '
+        '${p.ocppSignatureSpace ? "ja" : "nein"}');
     await _exchange(p.ocpp(config, DateTime.now()), 35);
   }
-  Future<bool> verifyOcpp(FlosaProtocol p, OcppBleConfig config) async =>
-      config.matches(await _exchange(p.read(36, DateTime.now()), 37));
+  Future<bool> verifyOcpp(FlosaProtocol p, OcppBleConfig config) async {
+    final reply = await _exchange(p.read(36, DateTime.now()), 37);
+    final differences = config.differences(reply);
+    _trace(differences.isEmpty
+        ? 'OCPP · CMD 37 stimmt vollständig überein'
+        : 'OCPP · CMD 37 Abweichungen: ${differences.join(", ")}');
+    return differences.isEmpty;
+  }
   Future<Map<String, String>> readOcpp(FlosaProtocol p) async {
     final response = await _exchange(p.read(36, DateTime.now()), 37);
     return {for (final key in ['server', 'server_port', 'server_path', 'server_wss', 'server_user'])
