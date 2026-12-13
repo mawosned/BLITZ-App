@@ -16,7 +16,8 @@ void main() {
       path: 'spark', user: 'ks0117200000001', password: '123456', wss: false);
     expect(p.ocpp(c, date)['sign'], '3970f6f2');
     expect(p.ocpp(c, date)['ocpp_ver'], 1);
-    expect(FlosaProtocol(key: '888888', ocppSignatureSpace: true)
+    expect(FlosaProtocol(key: '888888',
+            ocppWriteFormat: FlosaOcppWriteFormat.androidAppWithSpace)
         .ocpp(c, date)['sign'], '0c6c5633');
   });
   test('local start command from manufacturer APK (not hardware validated)', () {
@@ -51,6 +52,19 @@ void main() {
     }
     expect(() => OcppBleConfig(host: 'example.test', port: 443, path: 'ocpp',
       user: 'id', password: 'a' * 21), throwsArgumentError);
+  });
+  test('V1.0 writes a text port and omits the OCPP version field', () {
+    final config = OcppBleConfig(host: 'example.test', port: 443, path: 'ocpp',
+      user: 'blz-test', password: 'fake-secret');
+    final legacy = FlosaProtocol(key: 'fixture',
+      ocppWriteFormat: FlosaOcppWriteFormat.protocolV1);
+    expect(jsonEncode(legacy.ocpp(config, date)),
+      '{"cmd":34,"server":"example.test","server_port":"443",'
+      '"server_path":"ocpp","server_wss":2,"server_user":"blz-test",'
+      '"server_pwd":"fake-secret","t":"251217162118","sign":"2df25748"}');
+    final modern = FlosaProtocol(key: 'fixture');
+    expect(legacy.read(36, date), modern.read(36, date));
+    expect(legacy.read(57, date), modern.read(57, date));
   });
   test('read compatibility and WSS readback', () {
     expect(FlosaProtocol(key: 'test', includeReadTimestamp: true).read(36, date)['t'],

@@ -103,11 +103,12 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
   Map<String, String>? ocppSummary;
   bool busy = false, useWifi = true, confirmed = false, error = false;
   // Flosa Android APK sends t on BLE reads and no space in OCPP signature.
-  bool includeReadTimestamp = true, ocppSpace = false;
+  bool includeReadTimestamp = true;
+  FlosaOcppWriteFormat ocppWriteFormat = FlosaOcppWriteFormat.androidApp;
   bool wifiWritten = false, ocppWritten = false, ocppVerified = false;
   String status = 'Starte mit der Bluetooth-Suche.';
   FlosaProtocol protocol() => FlosaProtocol(key: keyInput.text,
-    includeReadTimestamp: includeReadTimestamp, ocppSignatureSpace: ocppSpace);
+    includeReadTimestamp: includeReadTimestamp, ocppWriteFormat: ocppWriteFormat);
   OcppBleConfig config() {
     final id = user.text.trim();
     var base = path.text.trim();
@@ -334,17 +335,33 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
             ExpansionTile(title: const Text('Protokoll-Kompatibilität (Test)'),
               children: [
                 SwitchListTile(title: const Text('Zeitstempel bei Lesebefehlen übertragen'),
-                  subtitle: const Text('Standard: gemäß JSON-Beispiel weglassen.'),
+                  subtitle: const Text('Im Pilot standardmäßig eingeschaltet.'),
                   value: includeReadTimestamp,
                   onChanged: busy ? null : (v) => setState(() {
                     includeReadTimestamp = v; clearVerification();
                   })),
-                SwitchListTile(title: const Text('Leerzeichen vor OCPP-Signaturzeitstempel'),
-                  subtitle: const Text('Standard: entspricht dem dokumentierten Prüfmuster.'),
-                  value: ocppSpace,
-                  onChanged: busy ? null : (v) => setState(() {
-                    ocppSpace = v; invalidateOcpp();
-                  })),
+                ListTile(
+                  title: const Text('OCPP-Schreibformat'),
+                  subtitle: DropdownButton<FlosaOcppWriteFormat>(
+                    isExpanded: true,
+                    value: ocppWriteFormat,
+                    items: const [
+                      DropdownMenuItem(value: FlosaOcppWriteFormat.androidApp,
+                        child: Text('YclCharge (Standard)')),
+                      DropdownMenuItem(value: FlosaOcppWriteFormat.androidAppWithSpace,
+                        child: Text('YclCharge mit Signatur-Leerzeichen')),
+                      DropdownMenuItem(value: FlosaOcppWriteFormat.protocolV1,
+                        child: Text('Flosa-Protokoll V1.0 (PDF)')),
+                    ],
+                    onChanged: busy ? null : (format) {
+                      if (format == null) return;
+                      setState(() {
+                        ocppWriteFormat = format;
+                        invalidateOcpp();
+                      });
+                    },
+                  ),
+                ),
               ]),
             const Divider(),
             const BHeading('Netzwerk'),
