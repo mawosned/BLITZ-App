@@ -39,7 +39,7 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
         serial: serial,
         deviceKey: checkOnly ? null : keyInput.text,
         matches: (config) => ble.verifyOcpp(protocol(), config),
-        write: (config) => ble.writeOcpp(protocol(), config),
+        write: (config) => ble.writeOcpp(protocol(), config, sendInBlocks: sendOcppInBlocks),
         active: () => mounted,
         trace: ble.traceOcpp,
         report: (message) => setState(() => status = message),
@@ -104,6 +104,7 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
   bool busy = false, useWifi = true, confirmed = false, error = false;
   // Flosa Android APK sends t on BLE reads and no space in OCPP signature.
   bool includeReadTimestamp = true;
+  bool sendOcppInBlocks = false;
   FlosaOcppWriteFormat ocppWriteFormat = FlosaOcppWriteFormat.androidApp;
   bool wifiWritten = false, ocppWritten = false, ocppVerified = false;
   String status = 'Starte mit der Bluetooth-Suche.';
@@ -362,6 +363,15 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                     },
                   ),
                 ),
+                SwitchListTile(
+                  title: const Text('OCPP in 20-Byte-Blöcken senden'),
+                  subtitle: const Text('Test für CMD 34. Das ausgewählte Schreibformat bleibt gleich.'),
+                  value: sendOcppInBlocks,
+                  onChanged: busy ? null : (value) => setState(() {
+                    sendOcppInBlocks = value;
+                    invalidateOcpp();
+                  }),
+                ),
               ]),
             const Divider(),
             const BHeading('Netzwerk'),
@@ -525,7 +535,7 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                   ]));
               if (accepted != true || !mounted) return;
               ocppWritten = false; ocppVerified = false;
-              await client.writeOcpp(protocol(), settings);
+              await client.writeOcpp(protocol(), settings, sendInBlocks: sendOcppInBlocks);
               if (mounted) setState(() {
                 ocppWritten = true; status = 'OCPP-Befehl bestätigt. Jetzt Konfiguration auslesen.';
               });
