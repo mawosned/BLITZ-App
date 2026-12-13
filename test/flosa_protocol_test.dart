@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
@@ -5,6 +6,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:blitz_app/services/ble/flosa_protocol.dart';
 import 'package:blitz_app/services/ble/flosa_ble_client.dart';
 void main() {
+  test('OCPP blocks preserve bytes and wait for each GATT acknowledgement', () async {
+    final payload = utf8.encode('{"cmd":34,"server_path":"${'ü' * 24}"}');
+    final blocks = <List<int>>[];
+    final firstAcknowledgement = Completer<void>();
+    final transfer = FlosaBleClient.writeOcppBlocks(payload,
+      canSend: () => true,
+      write: (block) async {
+        blocks.add(block);
+        if (blocks.length == 1) await firstAcknowledgement.future;
+      },
+    );
+    expect(blocks.map((block) => block.length), [20]);
+    firstAcknowledgement.complete();
+    expect(await transfer, payload.length);
+    expect(blocks.expand((block) => block), payload);
+    expect(blocks.take(blocks.length - 1).every((block) => block.length == 20), isTrue);
+    expect(blocks.last.length, payload.length % 20);
+  });
+
+  test('OCPP blocks stop when a reply or disconnect ends the transfer', () async {
+    final blocks = <List<int>>[];
+    var pending = true;
+    final sent = await FlosaBleClient.writeOcppBlocks(List<int>.filled(61, 0),
+      canSend: () => pending,
+      write: (block) async {
+        blocks.add(block);
+        pending = false;
+      },
+    );
+    expect(sent, 20);
+    expect(blocks, hasLength(1));
+  });
+
   final date = DateTime(2025, 12, 17, 16, 21, 18);
   final p = FlosaProtocol(key: '888888');
   test('documented four signature vectors', () {

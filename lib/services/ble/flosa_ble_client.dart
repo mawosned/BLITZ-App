@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show min;
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
@@ -27,7 +28,6 @@ class BleUnexpectedReplyException extends BlePilotException {
   final int command, expected, received;
 }
 
-/// One selected peripheral, one in-flight request. No guessed write splitting.
 /// Local-only discovery data for a private hardware diagnostic.
 class FlosaScanResult {
   const FlosaScanResult({required this.candidates, required this.otherDevices,
@@ -52,6 +52,28 @@ enum OcppStep {
 }
 
 class FlosaBleClient {
+  // The Android app uses 20-byte writes when a larger packet is unavailable.
+  static const _ocppBlockSize = 20;
+
+  @visibleForTesting
+  static Future<int> writeOcppBlocks(
+    List<int> bytes, {
+    required bool Function() canSend,
+    required Future<void> Function(List<int>) write,
+  }) async {
+    var sent = 0;
+    while (sent < bytes.length && canSend()) {
+      final end = min(sent + _ocppBlockSize, bytes.length);
+      await write(bytes.sublist(sent, end));
+      sent = end;
+      if (sent < bytes.length) {
+        // Give notifications queued with the write acknowledgement a turn.
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+    return sent;
+  }
+
   final FlutterReactiveBle _ble = FlutterReactiveBle();
   StreamSubscription<DiscoveredDevice>? _scan;
   StreamSubscription<ConnectionStateUpdate>? _connection;
@@ -259,20 +281,24 @@ class FlosaBleClient {
     }
     _buffer.clear();
   }
-  Future<Map<String, dynamic>> _exchange(Map<String, Object> request, int expected) async {
+  Future<Map<String, dynamic>> _exchange(
+    Map<String, Object> request, int expected, {bool ocppBlocks = false}
+  ) async {
     final characteristic = _characteristic;
     if (!connected || characteristic == null) {
       throw const BlePilotException('Zuerst Bluetooth verbinden.');
     }
     if (_pending != null) throw const BlePilotException('Ein BLE-Befehl läuft bereits.');
     final bytes = utf8.encode(jsonEncode(request));
-    if (bytes.length > _mtu - 3) {
+    final writeSize = ocppBlocks ? _ocppBlockSize : bytes.length;
+    if (writeSize > _mtu - 3) {
       _trace('BLE: cmd=' + request['cmd'].toString() +
           ' Paket zu groß (' + bytes.length.toString() + ' Bytes; MTU ' + _mtu.toString() + ')');
       throw const BlePilotException('BLE-Paket zu groß für die ausgehandelte MTU. '
           'Flosa muss das Verfahren für lange Nachrichten bestätigen.');
     }
     final pending = Completer<Map<String, dynamic>>();
+    final generation = _generation;
     _pending = pending; _expected = expected; _buffer.clear();
     final cmd = request['cmd'].toString();
     final started = DateTime.now();
@@ -281,14 +307,29 @@ class FlosaBleClient {
         ' Bytes), Antwort ' + expected.toString() + ' erwartet');
     try {
       final response = pending.future.timeout(const Duration(seconds: 12));
-      final write = Future<void>.sync(() => _ble.writeCharacteristicWithResponse(
-        characteristic, value: bytes)).timeout(const Duration(seconds: 10))
-        .then((_) {
-          writeOk = true;
-          _trace('BLE: cmd=' + cmd + ' GATT-Schreiben bestätigt');
-        });
+      Future<void> writeBytes(List<int> part) =>
+          _ble.writeCharacteristicWithResponse(characteristic, value: part);
+      final Future<int> transfer;
+      if (ocppBlocks) {
+        transfer = writeOcppBlocks(bytes,
+          canSend: () => connected && generation == _generation && !pending.isCompleted,
+          write: writeBytes);
+      } else {
+        transfer = Future<void>.sync(() => writeBytes(bytes)).then((_) => bytes.length);
+      }
+      final write = transfer.timeout(const Duration(seconds: 10)).then((sent) {
+        writeOk = sent == bytes.length;
+        if (writeOk) _trace('BLE: cmd=' + cmd + ' GATT-Schreiben bestätigt');
+        return sent;
+      });
       final result = await Future.wait<dynamic>([response, write], eagerError: true);
       final reply = result.first as Map<String, dynamic>;
+      if (!writeOk) {
+        _trace('OCPP · Antwort CMD ${reply['cmd']} nach ${result[1]}/${bytes.length} Bytes. '
+            'Keine weiteren Blöcke.');
+        // The device might still be holding an incomplete JSON message.
+        throw const BlePilotException('Die Wallbox hat vor dem letzten Block geantwortet.');
+      }
       if (reply['cmd'] != expected) {
         _trace('BLE: cmd=' + cmd + ' unerwartete Geräteantwort=' +
             reply['cmd'].toString() + ', erwartet=' + expected.toString() +
@@ -323,15 +364,18 @@ class FlosaBleClient {
   Future<void> writeWifi(FlosaProtocol p, String ssid, String password) async {
     await _exchange(p.wifi(ssid, password, DateTime.now()), 8);
   }
-  Future<void> writeOcpp(FlosaProtocol p, OcppBleConfig config) async {
+  Future<void> writeOcpp(
+    FlosaProtocol p, OcppBleConfig config, {bool sendInBlocks = false}
+  ) async {
     if (!config.wss) throw const BlePilotException('Nur WSS zulässig.');
     final request = p.ocpp(config, DateTime.now());
     final portFormat = request['server_port'] is int ? 'Zahl' : 'Text';
     final versionField = request.containsKey('ocpp_ver') ? 'ja' : 'nein';
     final signatureSpace = p.ocppWriteFormat.signatureSpace ? 'ja' : 'nein';
     _trace('OCPP · CMD 34 vorbereitet, Port als $portFormat, '
-        'Versionsfeld $versionField, Signatur-Leerzeichen $signatureSpace');
-    await _exchange(request, 35);
+        'Versionsfeld $versionField, Signatur-Leerzeichen $signatureSpace, '
+        '${sendInBlocks ? "20-Byte-Blöcke" : "einzelner GATT-Schreibvorgang"}');
+    await _exchange(request, 35, ocppBlocks: sendInBlocks);
   }
   Future<bool> verifyOcpp(FlosaProtocol p, OcppBleConfig config) async {
     final reply = await _exchange(p.read(36, DateTime.now()), 37);

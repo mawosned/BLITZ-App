@@ -8,6 +8,13 @@ For a sample with a shared or weak key, open **Diagnose für Mustergeräte → E
 
 **Protokoll-Kompatibilität (Test) → OCPP-Schreibformat** offers the YclCharge format and the vendor protocol V1.0 variant. V1.0 sends the port as text, omits the OCPP version field, and includes a space before the timestamp in the signature input. The device identity remains exact. The chosen format applies to CMD 34 only. Verify support on the target firmware and confirm ChargeVisor receives a boot before enabling control.
 
+The **OCPP in 20-Byte-Blöcken senden** switch applies the Android app's
+small-packet transport to CMD 34. It is off by default. Keep the selected
+write format for a controlled comparison. The app waits for each GATT write
+acknowledgement, stops on a reply before the last block and disconnects
+after an incomplete transfer. After a full write, the app checks the reply,
+reads the settings back and checks ChargeVisor boot as usual.
+
 Open **Bluetooth- und OCPP-Diagnose** to distinguish credential retrieval, GATT write confirmation, CMD 35, CMD 37 field comparison and ChargeVisor boot. An unexpected reply such as CMD 0 triggers a readback while connected. A disconnect after the write still allows server verification. Password masking can prevent a complete local comparison. Only fixed field labels and status metadata appear in the report. After interruption use **Verbindungsstatus prüfen** before repeating writes. Save the recovery code privately. Firmware-specific command qualification is still mandatory.
 
 Run the additional consumer tests with `flutter test --dart-define=BLITZ_BLE_PILOT=true --dart-define=BLITZ_LIVE_CONTROLS_ENABLED=true test/commissioning_test.dart test/consumer_controls_test.dart test/flosa_protocol_test.dart`.
