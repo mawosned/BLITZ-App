@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/demo_store.dart';
 import '../services/rfid_exports.dart';
 import '../ui/brand.dart';
+import '../ui/consumer_rfid_panel.dart';
 import '../ui/live_rfid_panel.dart';
 import '../ui/live_ocpp_tools.dart';
 import '../config/build_config.dart';
@@ -309,11 +310,15 @@ class _ChargersScreenState extends State<ChargersScreen> {
   Widget _liveChargerList(BuildContext context) => ListView(
     padding: const EdgeInsets.fromLTRB(7, 14, 7, 30),
     children: [
-      const BHeading('Wallboxen', subtitle: 'Echte Geräte vom Walectra-Testserver'),
+      const BHeading('Wallboxen', subtitle: BlitzBuildConfig.blePilot
+        ? null : 'Echte Geräte vom Walectra-Testserver'),
       const SizedBox(height: 13),
-      BNotice(BlitzBuildConfig.liveControlsEnabled
-        ? 'LIVE: Status, Ladevorgänge und RFID-Berechtigungen kommen direkt vom Backend.'
-        : 'LIVE / LESEMODUS: Es sind nur Statusdaten sichtbar. RFID-Änderungen und Gerätekonfiguration bleiben gesperrt.'),
+      if (BlitzBuildConfig.blePilot)
+        BButton(label: 'Wallbox hinzufügen', icon: Icons.add, onPressed: widget.onAdd)
+      else
+        BNotice(BlitzBuildConfig.liveControlsEnabled
+          ? 'LIVE: Status, Ladevorgänge und RFID-Berechtigungen kommen direkt vom Backend.'
+          : 'LIVE / LESEMODUS: Es sind nur Statusdaten sichtbar. RFID-Änderungen und Gerätekonfiguration bleiben gesperrt.'),
       const SizedBox(height: 12),
       for (final box in widget.store.visibleChargers) ...[
         BCard(glow: box.id == widget.store.activeChargerId,
@@ -340,17 +345,24 @@ class _ChargersScreenState extends State<ChargersScreen> {
       ],
       if (widget.store.visibleChargers.isNotEmpty) ...[
         const SizedBox(height: 13),
-        LiveRfidPanel(
-          key: ValueKey('rfid-live-${widget.store.activeChargerId}'),
-          store: widget.store,
-          chargePointId: widget.store.activeChargerId,
-        ),
-        const SizedBox(height: 13),
-        LiveOcppTools(
-          key: ValueKey('ocpp-live-${widget.store.activeChargerId}'),
-          store: widget.store,
-          chargePointId: widget.store.activeChargerId,
-        ),
+        if (BlitzBuildConfig.blePilot)
+          ConsumerRfidPanel(
+            key: ValueKey(widget.store.activeChargerId),
+            chargerId: widget.store.activeChargerId,
+          )
+        else ...[
+          LiveRfidPanel(
+            key: ValueKey('rfid-live-${widget.store.activeChargerId}'),
+            store: widget.store,
+            chargePointId: widget.store.activeChargerId,
+          ),
+          const SizedBox(height: 13),
+          LiveOcppTools(
+            key: ValueKey('ocpp-live-${widget.store.activeChargerId}'),
+            store: widget.store,
+            chargePointId: widget.store.activeChargerId,
+          ),
+        ],
       ],
     ],
   );

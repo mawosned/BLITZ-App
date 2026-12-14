@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'config/build_config.dart';
 import 'models/demo_store.dart';
+import 'screens/ble_provisioning_screen.dart';
 import 'screens/chargers_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/history_screen.dart';
@@ -130,9 +132,28 @@ class _BlitzShellState extends State<BlitzShell> {
     super.dispose();
   }
 
-  void openOnboarding() => Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => OnboardingScreen(store: widget.store)),
-  );
+  Future<void> openOnboarding() async {
+    if (BlitzBuildConfig.blePilot && !BlitzBuildConfig.demoOnly) {
+      final id = await Navigator.of(context).push(MaterialPageRoute<String>(
+        builder: (_) => const BleProvisioningScreen(),
+      ));
+      if (!mounted || id == null) return;
+      final ready = await widget.store.finishConsumerSetup(id);
+      if (!mounted) return;
+      if (ready) {
+        switchTab(0);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Wallbox aktiviert. Bitte öffne BLiTZ erneut.'),
+        ));
+      }
+      return;
+    }
+    final activated = await Navigator.of(context).push(MaterialPageRoute<bool>(
+      builder: (_) => OnboardingScreen(store: widget.store),
+    ));
+    if (mounted && activated == true) switchTab(0);
+  }
   void switchTab(int tab) => setState(() => selected = tab);
 
   Future<void> openInstaller() async {
@@ -230,7 +251,7 @@ class _BlitzShellState extends State<BlitzShell> {
                       fontSize: 9, color: BlitzStyle.mint,
                       fontWeight: FontWeight.w800))
                   : widget.store.liveMode
-                    ? const Text('● LIVE / TEST', style: TextStyle(
+                    ? const Text(BlitzBuildConfig.blePilot ? '● ONLINE' : '● LIVE / TEST', style: TextStyle(
                         fontSize: 9, color: BlitzStyle.mint,
                         fontWeight: FontWeight.w800))
                     : const DemoPill(),
@@ -259,9 +280,7 @@ class _BlitzShellState extends State<BlitzShell> {
             widget.store.offlineMode
               ? const Center(child: Padding(
                   padding: EdgeInsets.all(20),
-                  child: BNotice('Offline-Zeitpläne sind erst möglich, wenn Flosa '
-                    'die lokale BLE-Zeitplansteuerung dokumentiert. '
-                    'Online-Zeitpläne werden über ChargeVisor verwaltet.')))
+                  child: BNotice('Zeitpläne sind im Online-Modus verfügbar.')))
               : ScheduleScreen(store: widget.store),
             widget.store.offlineMode
               ? Center(child: Padding(

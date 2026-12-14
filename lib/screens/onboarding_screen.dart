@@ -55,6 +55,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     setState(() { network = selected; stage = 5; });
   }
 
+  Future<void> openBlePilot() async {
+    final id = await Navigator.of(context).push(MaterialPageRoute<String>(
+      builder: (_) => const BleProvisioningScreen(),
+    ));
+    if (!mounted || id == null) return;
+    final dashboardReady = await widget.store.finishConsumerSetup(id);
+    if (!mounted) return;
+    if (dashboardReady) {
+      Navigator.of(context).pop(true);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Aktiviert, aber Dashboard noch nicht erreichbar. App erneut öffnen.')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: BlitzStyle.background(context),
@@ -177,8 +192,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           if (BlitzBuildConfig.blePilot) ...[
             SizedBox(width: double.infinity, child: BButton(
               label: 'Echte Wallbox einrichten (BLE-Pilot)', icon: Icons.bluetooth_connected,
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => const BleProvisioningScreen())))),
+              onPressed: openBlePilot)),
             const SizedBox(height: 10),
           ],
           SizedBox(width: double.infinity, child: BButton(

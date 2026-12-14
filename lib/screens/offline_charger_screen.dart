@@ -160,8 +160,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('WLAN an der Wallbox ändern?'),
-        content: const Text('Die Wallbox kann dabei ihre Netzwerkverbindung '
-          'kurzzeitig verlieren. Bitte nur ohne laufenden Ladevorgang durchführen.'),
+        content: const Text('Die Netzwerkverbindung kann kurz unterbrochen werden.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Abbrechen')),
@@ -224,7 +223,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
         _qrInProgress = true;
         setState(() {
           _showScanner = false;
-          _message = 'QR-Code nicht unterstützt. Wir benötigen den standardisierten Geräte-Setup-Code von Flosa.';
+          _message = 'Dieser QR-Code wird nicht unterstützt.';
           _error = true;
         });
         return;
@@ -335,10 +334,9 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
             Text('Verbindungsart: ${switch (_network!.type) {
               0 => 'Ethernet', 1 => 'WLAN', 2 => '4G', _ => 'Nicht bekannt'
             }}'),
-            Text('Flosa-Statuscode: ${_network!.onlineCode?.toString() ?? 'unbekannt'} (Bedeutung nicht verifiziert)'),
-            const Text('Der BLE-Statuscode beweist weder WLAN- noch Cloud-Erreichbarkeit.'),
             if (_network!.ssid.isNotEmpty) Text('WLAN: ${_network!.ssid}'),
-            if (_network!.lanIp.isNotEmpty) Text('LAN-IP: ${_network!.lanIp}'),
+            if (_network!.lanIp.isNotEmpty && _network!.lanIp != '0.0.0.0')
+              Text('LAN-IP: ${_network!.lanIp}'),
           ],
           _control('Netzwerkstatus aktualisieren', _readNetwork,
             enabled: verified, icon: Icons.refresh),
@@ -371,10 +369,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
             icon: Icons.wifi),
         ])),
         const SizedBox(height: 13),
-        const BNotice('Aktuelle Lade-kWh, Ladestromregelung und die im Gerät gespeicherte '
-          'Historie sind über Flosas bisher nachgewiesene BLE-Befehle noch nicht auslesbar. '
-          'Hier werden deshalb keine Messwerte erfunden. Bereits online '
-          'synchronisierte, abgeschlossene Sessions findest du unter Verlauf.'),
+        const BNotice('Synchronisierte Ladevorgänge findest du unter Verlauf.'),
         if (_code != null)
           TextButton.icon(onPressed: _busy ? null : _forget,
             icon: const Icon(Icons.delete_outline),

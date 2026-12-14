@@ -90,7 +90,9 @@ void main() {
         }
         expect(path, endsWith('/complete'));
         completions++;
-        return http.Response('{"status":"completed","chargerId":"test"}', 200);
+        return http.Response(jsonEncode({
+          'status': 'completed', 'chargerId': 'test', 'recoveryCode': code,
+        }), 200);
       }));
       if (mode == 'resume') await api.rememberId(serial, 'attempt');
       final result = Commissioning(api, interval: Duration.zero).connect(
@@ -131,6 +133,8 @@ void main() {
       } else {
         expect((await result)?['status'], 'completed');
         expect(steps, containsAllInOrder([OcppStep.boot, OcppStep.complete]));
+        await api.clearProof(serial);
+        expect(await api.recoveryCode('test'), code);
       }
       expect(completions, invalid || mode == 'offline' ? 0 : 1);
       expect(writes, invalid || ['same', 'resume'].contains(mode) ? 0 : 1);

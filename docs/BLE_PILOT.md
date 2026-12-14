@@ -1,23 +1,28 @@
-# ChargeVisor consumer pilot
+# BLiTZ consumer pilot
 
-Use the TestFlight consumer-pilot build with the compatible BLE inventory backend. Keep the sample idle. Select the BLE device and use its device key. If the router lists an active connection, read network status and skip Wi-Fi writes. An SSID or an undocumented CMD 0 response alone cannot confirm association.
+Choose **Wallbox suchen**, select the wallbox and enter its device key. The
+setup QR can prefill the key and match the serial when an approved QR is
+available. Use the existing LAN connection or enter the Wi-Fi settings.
 
-For a sample with a shared or weak key, open **Diagnose für Mustergeräte → Einrichtungskennung anzeigen**. The operator binds this installation fingerprint to the device in the protected ChargeVisor inventory. This value is a hash, never the commissioning secret. A new phone needs a new approval before first activation. Use the recovery process for an already activated device.
+**Wallbox verbinden** validates the ChargeVisor WSS target and writes the OCPP
+settings with the format confirmed on the updated pilot wallbox. BLiTZ opens
+**Start** after ChargeVisor verifies the OCPP boot and completes activation.
+The recovery code is stored securely on the phone and available in Settings.
 
-**Automatisch verbinden** calls provisioning/start with a device proof. The phone needs no portal account. The app validates the WSS endpoint against `/ocpp/{username}`. Following the YclCharge URL preview, it sends only `ocpp` as server_path and the identity as server_user. This path convention requires confirmation on the actual firmware. The app checks existing settings, writes at most once per attempt and checks the authenticated boot independently of BLE readback.
+**Bluetooth-Diagnose** shows the sanitized BLE and OCPP log. The most recent
+log is also available in Settings. If the device needs inventory approval, the
+log can include a phone-scoped setup fingerprint. Support can use it in the
+protected ChargeVisor inventory. The log does not include credentials, full
+BLE payloads or RFID UIDs.
 
-**Protokoll-Kompatibilität (Test) → OCPP-Schreibformat** offers the YclCharge format and the vendor protocol V1.0 variant. V1.0 sends the port as text, omits the OCPP version field, and includes a space before the timestamp in the signature input. The device identity remains exact. The chosen format applies to CMD 34 only. Verify support on the target firmware and confirm ChargeVisor receives a boot before enabling control.
+To add a card, open **Wallboxen → RFID-Karten → Karte anlernen**. Hold the card
+against the wallbox within 60 seconds and save it once the app detects it.
+The card is added to the selected wallbox's ChargeVisor permissions.
 
-The **OCPP in 20-Byte-Blöcken senden** switch applies the Android app's
-small-packet transport to CMD 34. It is off by default. Keep the selected
-write format for a controlled comparison. The app waits for each GATT write
-acknowledgement, stops on a reply before the last block and disconnects
-after an incomplete transfer. After a full write, the app checks the reply,
-reads the settings back and checks ChargeVisor boot as usual.
+The pilot is validated on the updated sample. Factory firmware, device keys
+and the production QR still require confirmation on actual delivered hardware.
 
-Open **Bluetooth- und OCPP-Diagnose** to distinguish credential retrieval, GATT write confirmation, CMD 35, CMD 37 field comparison and ChargeVisor boot. An unexpected reply such as CMD 0 triggers a readback while connected. A disconnect after the write still allows server verification. Password masking can prevent a complete local comparison. Only fixed field labels and status metadata appear in the report. After interruption use **Verbindungsstatus prüfen** before repeating writes. Save the recovery code privately. Firmware-specific command qualification is still mandatory.
-
-Run the additional consumer tests with `flutter test --dart-define=BLITZ_BLE_PILOT=true --dart-define=BLITZ_LIVE_CONTROLS_ENABLED=true test/commissioning_test.dart test/consumer_controls_test.dart test/flosa_protocol_test.dart`.
+Run the consumer tests with `flutter test --dart-define=BLITZ_BLE_PILOT=true --dart-define=BLITZ_LIVE_CONTROLS_ENABLED=true test/commissioning_test.dart test/consumer_controls_test.dart test/consumer_dashboard_navigation_test.dart test/consumer_rfid_panel_test.dart`.
 
 ## Historical local pilot notes
 

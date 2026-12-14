@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/demo_store.dart';
 import '../config/build_config.dart';
+import '../services/ble/flosa_ble_client.dart';
+import '../services/consumer_api.dart';
 import '../ui/brand.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -156,6 +159,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> showSetupInfo(String title, String value, String empty) async {
+    await showDialog<void>(context: context, builder: (context) => AlertDialog(
+      title: Text(title),
+      content: SingleChildScrollView(child: SelectableText(value.isEmpty ? empty : value)),
+      actions: [
+        if (value.isNotEmpty)
+          TextButton(onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: value));
+            if (context.mounted) Navigator.pop(context);
+          }, child: const Text('Kopieren')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Schließen')),
+      ],
+    ));
+  }
+
+  Future<void> showRecoveryCode() async {
+    final api = ConsumerApi();
+    try {
+      final code = await api.recoveryCode(widget.store.activeChargerId);
+      if (!mounted) return;
+      await showSetupInfo('Wiederherstellungscode', code ?? '',
+        'Auf diesem Gerät ist kein Wiederherstellungscode gespeichert.');
+    } finally {
+      api.dispose();
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.fromLTRB(7, 14, 7, 30), children: [
@@ -170,20 +200,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onSelected: (index) => widget.store.setOfflineMode(index == 1)),
         const SizedBox(height: 9),
         Text(widget.store.offlineMode
-          ? 'Direkte Bluetooth-Verbindung ohne Internet. Keine Anfrage an Flosa oder ChargeVisor.'
-          : 'Online über das Walectra-/ChargeVisor-Backend. Steuerung und Verlauf aus echten OCPP-Daten.',
+          ? 'Direkte Bluetooth-Verbindung mit der Wallbox.'
+          : 'Zugriff auf die Wallbox und deinen Ladeverlauf über ChargeVisor.',
           style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context))),
         if (widget.store.offlineMode) ...[
           const SizedBox(height: 8),
-          const BNotice('Offline-Verlauf enthält aktuell nur zuvor online '
-            'synchronisierte Ladevorgänge. Gespeicherte Ladesessions aus der '
-            'Wallbox selbst können wir erst nach Freigabe der BLE-Befehle durch Flosa auslesen.'),
+          const BNotice('Offline siehst du die zuletzt synchronisierten Ladevorgänge.'),
         ],
       ])),
       const SizedBox(height: 11),
       if (BlitzBuildConfig.demoOnly) ...[
         const BNotice('TESTFLIGHT-DEMO · Alle Wallboxen, RFID-Karten und Ladevorgänge sind simuliert. Es werden keine Befehle an echte Hardware gesendet.'),
         const SizedBox(height: 11),
+      ] else if (BlitzBuildConfig.blePilot) ...[
+        BCard(child: Column(children: [
+          if (widget.store.liveMode)
+            ListTile(
+              leading: const Icon(Icons.key_outlined),
+              title: const Text('Wiederherstellungscode'),
+              onTap: showRecoveryCode,
+            ),
+          ListTile(
+            leading: const Icon(Icons.bluetooth),
+            title: const Text('Bluetooth-Diagnose'),
+            onTap: () => showSetupInfo('Bluetooth-Diagnose',
+              FlosaBleClient.lastSupportLog, 'Noch keine Ereignisse.'),
+          ),
+        ])),
       ] else ...[
       if (!widget.store.offlineMode) BCard(glow: widget.store.liveMode, child: Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -284,6 +327,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context))),
       ])),
       const SizedBox(height: 11),
+      if (!BlitzBuildConfig.blePilot || BlitzBuildConfig.demoOnly) ...[
       BCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Eyebrow('DEMO-MODUS'),
         const SizedBox(height: 14),
@@ -357,6 +401,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onPressed: () => demoToast(context, 'Kontopasswort zurücksetzen')),
       ])),
       const SizedBox(height: 11),
+      ],
       BCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Eyebrow('ÜBER BLITZ'),
         const SizedBox(height: 11),
@@ -376,9 +421,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ))),
         const SizedBox(height: 19),
         const Center(child: BlitzLogo(width: 86)),
-        const SizedBox(height: 7),
-        Center(child: Text('Version 0.2 · UI-Demo',
-          style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context)))),
+        if (!BlitzBuildConfig.blePilot || BlitzBuildConfig.demoOnly) ...[
+          const SizedBox(height: 7),
+          Center(child: Text('Version 0.2 · UI-Demo',
+            style: TextStyle(fontSize: 10, color: BlitzStyle.muted(context)))),
+        ],
       ])),
     ],
   );

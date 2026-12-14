@@ -27,6 +27,7 @@ class Commissioning {
 
     if (!active()) return null;
     final previous = await api.pendingId(serial);
+    bool expired = false;
     if (previous != null) {
       Map<String, dynamic>? state;
       try {
@@ -34,6 +35,7 @@ class Commissioning {
         state = await api.status(previous, proof);
       } on ConsumerApiException catch (e) {
         if (e.status != 410 && e.status != 404) rethrow;
+        expired = true;
       }
       if (!active()) return null;
       if (state != null && _verified(state)) return finish(previous);
@@ -41,15 +43,13 @@ class Commissioning {
     if (!active()) return null;
     if (deviceKey == null) {
       trace?.call(OcppStep.pending);
-      report(
-        previous == null
-            ? 'Noch keine Einrichtung auf diesem Gerät gestartet.'
-            : 'Keine bestätigte Anmeldung. Automatisch verbinden zum Fortsetzen.',
-      );
+      report(expired
+        ? 'Einrichtung abgelaufen. Wähle erneut „Wallbox verbinden“.'
+        : 'Die Wallbox hat sich noch nicht angemeldet.');
       return null;
     }
     if (deviceKey.isEmpty) throw const BlePilotException('Gerätezugang fehlt.');
-    report('Wallbox registrieren und OCPP-Zugangsdaten abrufen …');
+    report('Wallbox wird eingerichtet …');
     trace?.call(OcppStep.start);
     final plan = await api.start(serial, deviceKey, proof);
     if (!active()) return null;
@@ -66,7 +66,7 @@ class Commissioning {
         data['username'] is! String ||
         data['password'] is! String) {
       throw const BlePilotException(
-          'Ungültige ChargeVisor-Antwort. Keine Übertragung.');
+          'Die Einrichtung konnte nicht gestartet werden.');
     }
     final OcppBleConfig config;
     try {
@@ -80,10 +80,10 @@ class Commissioning {
       );
     } on FormatException {
       throw const BlePilotException(
-          'ChargeVisor-Pfad passt nicht zur Geräte-ID. Keine Übertragung.');
+          'Die Einrichtung konnte nicht gestartet werden.');
     } on ArgumentError {
       throw const BlePilotException(
-          'OCPP-Daten außerhalb der Flosa-Grenzen. Keine Übertragung.');
+          'Die Wallbox kann diese Einstellungen nicht übernehmen.');
     }
     trace?.call(OcppStep.ready);
     await api.rememberId(serial, id);
@@ -92,45 +92,37 @@ class Commissioning {
     if (_verified(state)) return finish(id);
     if (state['status'] != 'awaiting_connection') {
       throw const BlePilotException(
-        'ChargeVisor erwartet keine Verbindung. Einrichtung prüfen.',
+        'Die Einrichtung konnte nicht fortgesetzt werden.',
       );
     }
-    report('OCPP-Einstellungen der Wallbox prüfen …');
     final same = await matches(config);
     if (!active()) return null;
-    String detail = 'OCPP-Einstellungen stimmen überein.';
     if (same) {
       trace?.call(OcppStep.skip);
     } else {
-      report('OCPP-Einstellungen per Bluetooth übertragen …');
+      report('Einstellungen werden übertragen …');
       var readBack = true;
-      String? unexpected;
       try {
         await write(config);
-      } on BleUnexpectedReplyException catch (e) {
-        unexpected = 'CMD ${e.received} statt ${e.expected}.';
-      } on BlePilotException catch (e) {
+      } on BleUnexpectedReplyException {
+        // Check the settings even when the device did not acknowledge the write.
+      } on BlePilotException {
         // A transport failure can mean a reboot. Only poll the server now.
         readBack = false;
-        detail = e.message;
       }
       if (!active()) return null;
       if (readBack) {
         trace?.call(OcppStep.readback);
-        report('Gespeicherte OCPP-Einstellungen prüfen …');
         try {
-          if (!await matches(config)) {
-            detail = 'OCPP-Daten nicht vollständig bestätigt.';
-          }
+          await matches(config);
         } on BlePilotException {
-          detail = 'OCPP-Daten konnten nicht erneut gelesen werden.';
+          // A successful connection can still confirm the write.
         }
-        if (unexpected != null) detail = '$unexpected $detail';
       }
     }
     if (!active()) return null;
     trace?.call(OcppStep.waiting);
-    report('$detail Warte auf die Anmeldung bei ChargeVisor …');
+    report('Warte auf die Verbindung zur Wallbox …');
     for (var attempt = 0; attempt < 30; attempt++) {
       await Future<void>.delayed(interval);
       if (!active()) return null;
@@ -140,9 +132,7 @@ class Commissioning {
       if (current['status'] != 'awaiting_connection') break;
     }
     trace?.call(OcppStep.pending);
-    report(
-      '$detail Noch keine OCPP-Anmeldung. WLAN in der FRITZ!Box prüfen und den Verbindungsstatus erneut abrufen.',
-    );
+    report('Die Wallbox ist noch nicht online. Prüfe ihr WLAN oder LAN.');
     return null;
   }
 

@@ -14,9 +14,13 @@ class ConsumerApiException implements Exception {
     'ACTIVATION_IN_PROGRESS' => 'Einrichtung läuft bereits. Am ursprünglichen Smartphone fortsetzen.',
     'WSS_NOT_CONFIGURED' => 'Bei ChargeVisor fehlt die sichere OCPP-Adresse.',
     'BOOT_REQUIRED' => 'Wallbox nicht mehr online. OCPP-Anmeldung erneut prüfen.',
+    'PERMISSION_DENIED' => 'Dein Zugang erlaubt diese Aktion nicht.',
+    'NO_CAPTURED_TAG' => 'Keine Karte erkannt. Starte das Anlernen erneut.',
+    'LEARN_NOT_FOUND' => 'Das Anlernen ist abgelaufen. Starte es erneut.',
+    'INVALID_RFID' => 'Prüfe Kartenname und Nutzername.',
     _ => switch (status) {
       401 => 'ChargeVisor-Anmeldung abgelaufen. Zugang prüfen.',
-      410 => 'Einrichtung abgelaufen. Automatisch verbinden erneut wählen.',
+      410 => 'Einrichtung abgelaufen. Wähle erneut „Wallbox verbinden“.',
       429 => 'Zu viele Anfragen. Bitte eine Minute warten.',
       _ => 'ChargeVisor meldet HTTP $status. Verbindung und Einrichtung prüfen.',
     },
@@ -159,8 +163,16 @@ class ConsumerApi {
     final result = await request('POST',
       'provisioning/${Uri.encodeComponent(id)}/complete', bearer: proof);
     if (result['accessToken'] != null) await saveSession(result);
+    final chargerId = result['chargerId'];
+    final recovery = result['recoveryCode'];
+    if (result['status'] == 'completed' && chargerId is String && recovery is String) {
+      await _storage.write(key: 'consumer_recovery_$chargerId', value: recovery);
+    }
     return result;
   }
+
+  Future<String?> recoveryCode(String chargerId) =>
+      _storage.read(key: 'consumer_recovery_$chargerId');
 
   Future<String?> pendingId(String serial) =>
       _storage.read(key: 'consumer_id_$serial');
