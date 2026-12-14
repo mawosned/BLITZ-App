@@ -5,25 +5,31 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../services/ble/flosa_ble_client.dart';
 import '../services/ble/flosa_protocol.dart';
 import '../services/ble/offline_setup_code.dart';
+import '../ui/bluetooth_search_pulse.dart';
 import '../ui/brand.dart';
 
-/// Real local-only BLE access. No server calls, no demo data, no synthetic kWh.
+/// Local BLE access, with an explicit entry point into the online dashboard.
 class OfflineChargerScreen extends StatefulWidget {
-  const OfflineChargerScreen({super.key});
+  const OfflineChargerScreen({super.key, this.client, this.onOpenOnline});
+  final FlosaBleClient? client;
+  final Future<void> Function(DiscoveredDevice, OfflineSetupCode?)? onOpenOnline;
+
   @override
   State<OfflineChargerScreen> createState() => _OfflineChargerScreenState();
 }
 
 class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
-  final FlosaBleClient _client = FlosaBleClient();
+  late final FlosaBleClient _client = widget.client ?? FlosaBleClient();
   final OfflineSetupCredentials _credentials = OfflineSetupCredentials();
   final TextEditingController _ssid = TextEditingController();
   final TextEditingController _wifiPassword = TextEditingController();
   OfflineSetupCode? _code;
   List<DiscoveredDevice> _nearby = [];
+  DiscoveredDevice? _localDevice;
   BleNetworkStatus? _network;
   Map<String, String>? _ocpp;
   bool _busy = false, _showScanner = false, _qrInProgress = false;
+  bool _scanning = false;
   bool _verifiedBle = false;
   String _message = 'Bereit für eine lokale Bluetooth-Verbindung.';
   bool _error = false;
@@ -44,7 +50,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
           _code = code;
           _message = 'Gespeicherte Wallbox erkannt. Verbindung wird gesucht …';
         });
-        await _scanAndConnect();
+        await _scan(autoConnect: true);
       }
     } catch (_) {
       if (mounted) setState(() => _message =
@@ -82,61 +88,78 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
     }
   }
 
-  Future<void> _scanAndConnect() => _run(() async {
+  bool _matchesSaved(DiscoveredDevice device) =>
+      device.name.trim().toLowerCase() == 'ble_${_code?.serial}';
+
+  Future<void> _scan({bool autoConnect = false}) => _run(() async {
     final code = _code;
     _network = null;
     _ocpp = null;
+    _localDevice = null;
     _verifiedBle = false;
     _nearby = [];
-    setState(() => _message = 'Suche deine Wallbox über Bluetooth …');
-    final result = await _client.scan();
+    setState(() {
+      _scanning = true;
+      _message = 'Suche deine Wallbox über Bluetooth …';
+    });
+    try {
+      final result = await _client.scan();
+      if (!mounted) return;
+      setState(() => _nearby = result.candidates);
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
     if (!mounted) return;
-    _nearby = result.candidates;
+    if (!autoConnect && widget.onOpenOnline != null) {
+      setState(() => _message = _nearby.isEmpty
+          ? 'Keine kompatible Wallbox gefunden.'
+          : 'Wähle deine Wallbox aus.');
+      return;
+    }
     if (code == null) {
       setState(() => _message = _nearby.isEmpty
           ? 'Keine kompatible Wallbox gefunden.'
           : 'Wallbox erkannt. Bitte den Einrichtungs-QR-Code scannen.');
       return;
     }
-    final matching = result.candidates.where((d) =>
-        d.name.trim().toLowerCase() == 'ble_${code.serial}').toList();
+    final matching = _nearby.where(_matchesSaved).toList();
     if (matching.length != 1) {
       setState(() => _message = matching.isEmpty
           ? 'Die Wallbox vom QR-Code wurde nicht gefunden. Prüfe die Stromversorgung und den Abstand.'
           : 'Mehrere Geräte mit gleicher Kennung erkannt. Verbindung aus Sicherheitsgründen nicht hergestellt.');
       return;
     }
-    await _client.connect(matching.single);
-    if (!mounted) return;
-    setState(() => _message = 'Bluetooth verbunden. Überprüfe lokalen Zugriff …');
-    // Read only: a signed response proves more than a successful BLE link.
-    final network = await _client.network(FlosaProtocol(key: code.bleKey));
-    if (mounted) setState(() {
-      _network = network;
-      _verifiedBle = true;
-      _message = 'Lokale Bluetooth-Kommunikation bestätigt.';
-    });
+    await _connectLocal(matching.single);
   });
 
-  Future<void> _connectSelected(DiscoveredDevice device) => _run(() async {
+  Future<void> _openOnline(DiscoveredDevice device) => _run(() async {
+    final open = widget.onOpenOnline;
+    if (open == null) return;
+    await _client.disconnect();
+    if (mounted) await open(device, _matchesSaved(device) ? _code : null);
+  });
+
+  Future<void> _connectLocal(DiscoveredDevice device) async {
     _network = null;
     _ocpp = null;
+    _localDevice = null;
     _verifiedBle = false;
     await _client.connect(device);
     if (!mounted) return;
-    setState(() => _message = _code == null
-        ? 'Bluetooth verbunden. Zum authentifizierten Auslesen QR-Code scannen.'
-        : 'Bluetooth verbunden. Gerätezugriff kann geprüft werden.');
+    _localDevice = device;
     final code = _code;
-    if (code != null && device.name.toLowerCase() == 'ble_${code.serial}') {
+    if (code != null && _matchesSaved(device)) {
+      setState(() => _message = 'Bluetooth verbunden. Überprüfe lokalen Zugriff …');
       final network = await _client.network(FlosaProtocol(key: code.bleKey));
       if (mounted) setState(() {
         _network = network;
         _verifiedBle = true;
         _message = 'Lokale Bluetooth-Kommunikation bestätigt.';
       });
+    } else {
+      setState(() => _message = 'Scanne den Einrichtungscode für den lokalen Zugriff.');
     }
-  });
+  }
 
   Future<void> _readNetwork() => _run(() async {
     final code = _code;
@@ -241,7 +264,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
           _verifiedBle = false;
           _message = 'Einrichtungscode sicher gespeichert. Verbinde Wallbox …';
         });
-        await _scanAndConnect();
+        await _scan(autoConnect: true);
       } catch (_) {
         if (mounted) setState(() {
           _message = 'Gerätezugang konnte nicht sicher gespeichert werden.';
@@ -257,7 +280,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
     await _credentials.clear();
     if (!mounted) return;
     setState(() {
-      _code = null; _network = null; _ocpp = null; _nearby = [];
+      _code = null; _network = null; _ocpp = null; _nearby = []; _localDevice = null;
       _verifiedBle = false;
       _message = 'Gerätezugang auf diesem Smartphone gelöscht.';
     });
@@ -274,6 +297,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
   Widget build(BuildContext context) {
     final connected = _client.connected;
     final verified = connected && _verifiedBle && _code != null;
+    final local = _localDevice;
     return ListView(padding: const EdgeInsets.fromLTRB(13, 16, 13, 32),
       children: [
         const BHeading('Offline per Bluetooth',
@@ -295,10 +319,13 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
             Text('Seriennummer: ${_code!.serial}',
               style: TextStyle(color: BlitzStyle.muted(context), fontSize: 11)),
           ],
+          if (local != null && verified && widget.onOpenOnline != null)
+            _control('Wallbox öffnen', () => _openOnline(local),
+              icon: Icons.cloud_outlined),
           _control(_code == null ? 'Einrichtungs-QR-Code scannen' : 'Anderen QR-Code scannen',
             () async => setState(() { _qrInProgress = false; _showScanner = true; }),
             icon: Icons.qr_code_scanner),
-          _control('Wallbox in der Nähe suchen', _scanAndConnect,
+          _control('Wallbox in der Nähe suchen', () => _scan(),
             icon: Icons.bluetooth_searching),
         ])),
         if (_showScanner) ...[
@@ -309,20 +336,18 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
           TextButton(onPressed: () => setState(() => _showScanner = false),
             child: const Text('Scanner schließen')),
         ],
-        if (_code == null && _nearby.isNotEmpty) ...[
+        if (_scanning) ...[
+          const Center(child: BluetoothSearchPulse()),
+          const Center(child: Text('Wallbox wird gesucht …')),
+        ],
+        if (!_scanning && (_code == null || widget.onOpenOnline != null) && _nearby.isNotEmpty) ...[
           const SizedBox(height: 12),
           const BHeading('Gefundene Wallboxen'),
-          for (final device in _nearby)
-            ListTile(
-              leading: const Icon(Icons.ev_station_outlined),
-              title: Text(device.name.isEmpty ? 'BLE-Wallbox' : device.name),
-              subtitle: Text('Bluetooth-Signal: ${device.rssi} dBm'),
-              onTap: _busy ? null : () => _connectSelected(device),
-            ),
+          for (final device in _nearby) _result(device),
         ],
         const SizedBox(height: 13),
         BNotice(_message, warning: _error),
-        if (_busy) const LinearProgressIndicator(),
+        if (_busy && !_scanning) const LinearProgressIndicator(),
         const SizedBox(height: 13),
         BCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Lokale Gerätedaten',
@@ -375,5 +400,24 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
             icon: const Icon(Icons.delete_outline),
             label: const Text('Gespeicherten Gerätezugang entfernen')),
       ]);
+  }
+
+  Widget _result(DiscoveredDevice device) {
+    final name = device.name.trim().replaceFirst(RegExp('^ble_', caseSensitive: false), '');
+    final canOpenOnline = widget.onOpenOnline != null &&
+        FlosaBleClient.deviceName(device.name.trim());
+    return ListTile(
+      leading: const Icon(Icons.ev_station_outlined, color: BlitzStyle.mint),
+      title: Text(name.isEmpty ? 'Wallbox' : name),
+      subtitle: Text(canOpenOnline ? 'Online öffnen' : 'Per Bluetooth verbinden'),
+      trailing: canOpenOnline && _matchesSaved(device) ? IconButton(
+        tooltip: 'Nur per Bluetooth verbinden',
+        icon: const Icon(Icons.bluetooth),
+        onPressed: _busy ? null : () => _run(() => _connectLocal(device)),
+      ) : const Icon(Icons.chevron_right),
+      onTap: _busy ? null : () => canOpenOnline
+          ? _openOnline(device)
+          : _run(() => _connectLocal(device)),
+    );
   }
 }

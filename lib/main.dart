@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'config/build_config.dart';
@@ -14,6 +15,8 @@ import 'screens/first_run_setup_screen.dart';
 import 'screens/offline_charger_screen.dart';
 import 'screens/schedule_screen.dart';
 import 'screens/settings_screen.dart';
+import 'services/ble/flosa_ble_client.dart';
+import 'services/ble/offline_setup_code.dart';
 import 'ui/brand.dart';
 
 void main() => runApp(const BlitzApp());
@@ -99,9 +102,15 @@ class _BlitzAppState extends State<BlitzApp> {
 }
 
 class BlitzShell extends StatefulWidget {
-  const BlitzShell({super.key, required this.store, required this.darkMode});
+  const BlitzShell({
+    super.key,
+    required this.store,
+    required this.darkMode,
+    this.offlineBleClient,
+  });
   final BlitzDemoStore store;
   final ValueNotifier<bool> darkMode;
+  final FlosaBleClient? offlineBleClient;
   @override
   State<BlitzShell> createState() => _BlitzShellState();
 }
@@ -134,25 +143,35 @@ class _BlitzShellState extends State<BlitzShell> {
 
   Future<void> openOnboarding() async {
     if (BlitzBuildConfig.blePilot && !BlitzBuildConfig.demoOnly) {
-      final id = await Navigator.of(context).push(MaterialPageRoute<String>(
-        builder: (_) => const BleProvisioningScreen(),
-      ));
-      if (!mounted || id == null) return;
-      final ready = await widget.store.finishConsumerSetup(id);
-      if (!mounted) return;
-      if (ready) {
-        switchTab(0);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Wallbox aktiviert. Bitte öffne BLiTZ erneut.'),
-        ));
-      }
+      await openConsumerWallbox();
       return;
     }
     final activated = await Navigator.of(context).push(MaterialPageRoute<bool>(
       builder: (_) => OnboardingScreen(store: widget.store),
     ));
     if (mounted && activated == true) switchTab(0);
+  }
+
+  Future<void> openConsumerWallbox({
+    DiscoveredDevice? nearbyDevice,
+    OfflineSetupCode? setupCode,
+  }) async {
+    final id = await Navigator.of(context).push(MaterialPageRoute<String>(
+      builder: (_) => BleProvisioningScreen(
+        nearbyDevice: nearbyDevice,
+        setupCode: setupCode,
+      ),
+    ));
+    if (!mounted || id == null) return;
+    final ready = await widget.store.finishConsumerSetup(id);
+    if (!mounted) return;
+    if (ready) {
+      switchTab(0);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Start konnte nicht geladen werden. Öffne deine Wallbox erneut.'),
+      ));
+    }
   }
   void switchTab(int tab) => setState(() => selected = tab);
 
@@ -274,7 +293,12 @@ class _BlitzShellState extends State<BlitzShell> {
           ),
           Expanded(child: IndexedStack(index: selected, children: [
             widget.store.offlineMode
-              ? const OfflineChargerScreen()
+              ? OfflineChargerScreen(
+                  client: widget.offlineBleClient,
+                  onOpenOnline: BlitzBuildConfig.blePilot && !BlitzBuildConfig.demoOnly
+                    ? (device, code) => openConsumerWallbox(nearbyDevice: device, setupCode: code)
+                    : null,
+                )
               : DashboardScreen(store: widget.store, openSchedule: () => switchTab(2)),
             HistoryScreen(store: widget.store),
             widget.store.offlineMode
