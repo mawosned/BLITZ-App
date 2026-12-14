@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'config/build_config.dart';
@@ -16,7 +15,7 @@ import 'screens/offline_charger_screen.dart';
 import 'screens/schedule_screen.dart';
 import 'screens/settings_screen.dart';
 import 'services/ble/flosa_ble_client.dart';
-import 'services/ble/offline_setup_code.dart';
+import 'services/consumer_api.dart';
 import 'ui/brand.dart';
 
 void main() => runApp(const BlitzApp());
@@ -143,7 +142,15 @@ class _BlitzShellState extends State<BlitzShell> {
 
   Future<void> openOnboarding() async {
     if (BlitzBuildConfig.blePilot && !BlitzBuildConfig.demoOnly) {
-      await openConsumerWallbox();
+      final id = await Navigator.of(context).push(MaterialPageRoute<String>(
+        builder: (_) => const BleProvisioningScreen(),
+      ));
+      if (!mounted || id == null) return;
+      if (!await showCharger(id) && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Start konnte nicht geladen werden. Öffne deine Wallbox erneut.'),
+        ));
+      }
       return;
     }
     final activated = await Navigator.of(context).push(MaterialPageRoute<bool>(
@@ -152,27 +159,29 @@ class _BlitzShellState extends State<BlitzShell> {
     if (mounted && activated == true) switchTab(0);
   }
 
-  Future<void> openConsumerWallbox({
-    DiscoveredDevice? nearbyDevice,
-    OfflineSetupCode? setupCode,
-  }) async {
-    final id = await Navigator.of(context).push(MaterialPageRoute<String>(
-      builder: (_) => BleProvisioningScreen(
-        nearbyDevice: nearbyDevice,
-        setupCode: setupCode,
-      ),
-    ));
-    if (!mounted || id == null) return;
-    final ready = await widget.store.finishConsumerSetup(id);
-    if (!mounted) return;
-    if (ready) {
-      switchTab(0);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Start konnte nicht geladen werden. Öffne deine Wallbox erneut.'),
-      ));
+  Future<String?> openAssignedWallbox(String serial) async {
+    final api = ConsumerApi();
+    try {
+      final id = await api.assignedChargerId(serial, reconnect: true);
+      if (!mounted) return null;
+      if (id == null) return 'Für dieses Gerät fehlt die Online-Freigabe der Wallbox.';
+      return await showCharger(id)
+          ? null : 'Start konnte nicht geladen werden. Versuche es erneut.';
+    } on ConsumerApiException catch (error) {
+      return error.message;
+    } on Exception {
+      return 'ChargeVisor ist gerade nicht erreichbar.';
+    } finally {
+      api.dispose();
     }
   }
+
+  Future<bool> showCharger(String id) async {
+    final ready = await widget.store.finishConsumerSetup(id);
+    if (mounted && ready) switchTab(0);
+    return ready;
+  }
+
   void switchTab(int tab) => setState(() => selected = tab);
 
   Future<void> openInstaller() async {
@@ -296,7 +305,7 @@ class _BlitzShellState extends State<BlitzShell> {
               ? OfflineChargerScreen(
                   client: widget.offlineBleClient,
                   onOpenOnline: BlitzBuildConfig.blePilot && !BlitzBuildConfig.demoOnly
-                    ? (device, code) => openConsumerWallbox(nearbyDevice: device, setupCode: code)
+                    ? openAssignedWallbox
                     : null,
                 )
               : DashboardScreen(store: widget.store, openSchedule: () => switchTab(2)),
