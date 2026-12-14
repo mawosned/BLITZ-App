@@ -82,6 +82,6 @@ Do not treat the advertised BLE name as a secure claim or proof of ownership.
 
 Ein Tipp auf eine gefundene Wallbox prüft zuerst die bestehende ChargeVisor-Freigabe. Die App erneuert eine abgelaufene Sitzung automatisch. Nach einem Widerruf kann der WALECTRA-Support für dieselbe Installation eine zeitlich begrenzte App-Freigabe erteilen. BLiTZ verwendet dann das noch gespeicherte Sitzungstoken, speichert die neue Sitzung und öffnet **Start** für die zugeordnete Wallbox.
 
-Die Freigabe setzt eine aktivierte BLiTZ-Wallbox und das bisherige Smartphone mit gültigem gespeichertem Nachweis voraus. Der Nachweis stammt aus dem App-Speicher. Wenn ChargeVisor die Freigabe ablehnt, bleibt bei lokaler Verbindung die Bluetooth-Ansicht verfügbar.
+Die Freigabe setzt eine aktivierte BLiTZ-Wallbox voraus. Fehlt der alte App-Zugang, erzeugt BLiTZ beim Öffnen eine **Freigabe-Referenz** für den Support. Sende die kopierte Referenz über den bestätigten Support-Kanal. Nach der Freigabe öffnet ein weiterer Tipp auf **Wallbox öffnen** die zugeordnete Box auf demselben iPhone. Der eigentliche Nachweis stammt aus dem sicheren App-Speicher.
 
 Den Backend-Ablauf und die Betriebsprüfung beschreibt das [Support-Runbook für App-Freigaben](https://github.com/mawosned/ChargeVisor-Business-Dev/blob/main/docs/BLITZ-APP-RECONNECT.md).

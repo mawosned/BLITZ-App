@@ -11,7 +11,9 @@ import 'package:blitz_app/screens/offline_charger_screen.dart';
 import 'package:blitz_app/services/ble/flosa_ble_client.dart';
 import 'package:blitz_app/services/ble/flosa_protocol.dart';
 import 'package:blitz_app/ui/bluetooth_search_pulse.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -146,10 +148,12 @@ void main() {
   for (final scenario in [
     'valid session',
     'revoked session',
-    'approved reconnect'
+    'approved reconnect',
+    'approved reference without old tokens',
   ]) {
     final revoked = scenario != 'valid session';
     final approved = scenario == 'approved reconnect';
+    final missingSession = scenario == 'approved reference without old tokens';
     testWidgets('Opening a known wallbox with $scenario', (tester) async {
       SharedPreferences.setMockInitialValues({
         BlitzDemoStore.firstRunKey: true,
@@ -158,10 +162,11 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({
         'blitz_ble_serial_v1': _serial,
         'blitz_ble_credential_v1': 'fixture-ble-key',
-        'consumer_session_v1': jsonEncode({
-          'accessToken': 'owner-access',
-          'refreshToken': 'owner-refresh',
-        }),
+        if (!missingSession)
+          'consumer_session_v1': jsonEncode({
+            'accessToken': 'owner-access',
+            'refreshToken': 'owner-refresh',
+          }),
       });
       final previousBlePlatform = ReactiveBlePlatform.instance;
       ReactiveBlePlatform.instance = _NoHardwareBle();
@@ -173,6 +178,20 @@ void main() {
       final ble = _NearbyWallbox();
       final calls = <String>[];
       var reconnected = false;
+      String? copiedReference;
+      if (missingSession) {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copiedReference = (call.arguments as Map)['text'] as String;
+            }
+            return null;
+          },
+        );
+        addTearDown(() => tester.binding.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null));
+      }
       await http.runWithClient(() async {
         final store = BlitzDemoStore();
         final darkMode = ValueNotifier(true);
@@ -192,7 +211,16 @@ void main() {
           await tester.tap(find.text('Wallbox öffnen'));
           await tester.pumpAndSettle();
         }
-        if (revoked && !approved) {
+        if (missingSession) {
+          expect(find.byType(OfflineChargerScreen), findsOneWidget);
+          await tester.tap(find.text('Freigabe-Referenz kopieren'));
+          await tester.pumpAndSettle();
+          expect(copiedReference, hasLength(64));
+          expect(ble.connected, isTrue);
+          await tester.tap(find.text('Wallbox öffnen'));
+          await tester.pumpAndSettle();
+        }
+        if (revoked && !approved && !missingSession) {
           expect(find.byType(OfflineChargerScreen), findsOneWidget);
           expect(find.byType(BleProvisioningScreen), findsNothing);
           expect(find.text('Zugang wiederherstellen'), findsNothing);
@@ -201,6 +229,7 @@ void main() {
                   'Für dieses Gerät fehlt die Online-Freigabe der Wallbox.'),
               findsOneWidget);
           expect(find.text('Gerätezugriff bestätigt'), findsOneWidget);
+          expect(find.text('Freigabe-Referenz kopieren'), findsOneWidget);
           expect(ble.connections, 1);
           expect(ble.connected, isTrue);
           expect(store.offlineMode, isTrue);
@@ -255,9 +284,19 @@ void main() {
                   expect(req.headers['Authorization'], isNull);
                   final request = jsonDecode(req.body) as Map<String, dynamic>;
                   expect(request['serialNumber'], _serial);
-                  expect(request['refreshToken'], 'owner-refresh');
-                  expect(request['requestSecret'], hasLength(43));
-                  if (!approved) return http.Response('{}', 403);
+                  expect(request['refreshToken'],
+                      missingSession ? isNull : 'owner-refresh');
+                  final secret = request['requestSecret'] as String;
+                  expect(secret, hasLength(43));
+                  final matchingReference = missingSession &&
+                      copiedReference != null &&
+                      copiedReference ==
+                          sha256
+                              .convert(utf8.encode(
+                                  'blitz-app-reconnect-v1/$_serial/$secret'))
+                              .toString();
+                  if (!approved && !matchingReference)
+                    return http.Response('{}', 403);
                   reconnected = true;
                   return http.Response(
                       jsonEncode({

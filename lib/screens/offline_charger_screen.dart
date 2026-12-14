@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../services/ble/flosa_ble_client.dart';
@@ -8,11 +9,13 @@ import '../services/ble/offline_setup_code.dart';
 import '../ui/bluetooth_search_pulse.dart';
 import '../ui/brand.dart';
 
+typedef OnlineWallboxResult = ({String? error, String? reference});
+
 /// Local BLE access, with an explicit entry point into the online dashboard.
 class OfflineChargerScreen extends StatefulWidget {
   const OfflineChargerScreen({super.key, this.client, this.onOpenOnline});
   final FlosaBleClient? client;
-  final Future<String?> Function(String serial)? onOpenOnline;
+  final Future<OnlineWallboxResult> Function(String serial)? onOpenOnline;
 
   @override
   State<OfflineChargerScreen> createState() => _OfflineChargerScreenState();
@@ -32,6 +35,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
   bool _scanning = false;
   bool _verifiedBle = false;
   String _message = 'Bereit für eine lokale Bluetooth-Verbindung.';
+  String? _accessReference;
   bool _error = false;
 
   @override
@@ -100,6 +104,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
     _nearby = [];
     setState(() {
       _scanning = true;
+      _accessReference = null;
       _message = 'Suche deine Wallbox über Bluetooth …';
     });
     try {
@@ -136,10 +141,14 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
     final open = widget.onOpenOnline;
     final advertisedName = device.name.trim().toLowerCase();
     if (open == null || !FlosaBleClient.deviceName(advertisedName)) return;
-    setState(() => _message = 'Online-Zugriff wird geprüft …');
-    final problem = await open(advertisedName.substring(4));
-    if (mounted && problem != null) {
-      setState(() { _message = problem; _error = true; });
+    setState(() { _message = 'Online-Zugriff wird geprüft …'; _accessReference = null; });
+    final result = await open(advertisedName.substring(4));
+    if (mounted && result.error != null) {
+      setState(() {
+        _message = result.error!;
+        _accessReference = result.reference;
+        _error = true;
+      });
     }
   });
 
@@ -147,6 +156,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
     _network = null;
     _ocpp = null;
     _localDevice = null;
+    _accessReference = null;
     _verifiedBle = false;
     await _client.connect(device);
     if (!mounted) return;
@@ -285,6 +295,7 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
     if (!mounted) return;
     setState(() {
       _code = null; _network = null; _ocpp = null; _nearby = []; _localDevice = null;
+      _accessReference = null;
       _verifiedBle = false;
       _message = 'Gerätezugang auf diesem Smartphone gelöscht.';
     });
@@ -351,6 +362,14 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
         ],
         const SizedBox(height: 13),
         BNotice(_message, warning: _error),
+        if (_accessReference case final reference?) ...[
+          _control('Freigabe-Referenz kopieren', () async {
+            await Clipboard.setData(ClipboardData(text: reference));
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Freigabe-Referenz kopiert.'),
+            ));
+          }, icon: Icons.copy_outlined),
+        ],
         if (_busy && !_scanning) const LinearProgressIndicator(),
         const SizedBox(height: 13),
         BCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
