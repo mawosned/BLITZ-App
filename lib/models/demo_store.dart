@@ -100,18 +100,23 @@ class BlitzDemoStore extends ChangeNotifier {
     if (offlineMode == enabled) return;
     offlineMode = enabled;
     _liveRefresh?.cancel();
-    if (!enabled && liveMode) {
-      await refreshLive();
-      _liveRefresh = Timer.periodic(const Duration(seconds: 15), (_) {
-        refreshLive();
-      });
-    }
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(offlineModeKey, enabled);
     } catch (_) {
       // Current-session preference still applies.
+    }
+    if (enabled || offlineMode) return;
+    if (!liveMode) {
+      await restoreLive();
+    } else {
+      await refreshLive();
+      if (!offlineMode) {
+        _liveRefresh = Timer.periodic(const Duration(seconds: 15), (_) {
+          refreshLive();
+        });
+      }
     }
   }
 
@@ -132,9 +137,11 @@ class BlitzDemoStore extends ChangeNotifier {
       }
       await refreshLive();
       _liveRefresh?.cancel();
-      _liveRefresh = Timer.periodic(const Duration(seconds: 15), (_) {
-        refreshLive();
-      });
+      if (!offlineMode) {
+        _liveRefresh = Timer.periodic(const Duration(seconds: 15), (_) {
+          refreshLive();
+        });
+      }
     } catch (_) {
       // A temporary server outage should not erase the stored session.
       liveMode = false;
@@ -147,7 +154,6 @@ class BlitzDemoStore extends ChangeNotifier {
   }
 
   Future<bool> finishConsumerSetup(String id) async {
-    await setOfflineMode(false);
     if (liveMode) {
       await _refreshInProgress;
       if (!liveChargers.any((charger) => charger.id == id)) await refreshLive();
@@ -159,7 +165,7 @@ class BlitzDemoStore extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(firstRunKey, true);
     selectCharger(id);
-    await refreshLive();
+    await setOfflineMode(false);
     return true;
   }
 
