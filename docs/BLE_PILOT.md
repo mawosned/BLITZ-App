@@ -77,3 +77,11 @@ Include both exact 15-character serial formats in candidate discovery,
 but DO NOT assume the YT variant implements the same GATT protocol until
 FFE0 / FFE1 discovery and an authenticated read-only command succeed.
 Do not treat the advertised BLE name as a secure claim or proof of ownership.
+
+## Öffnen einer zugeordneten Wallbox
+
+Ein Tipp auf eine gefundene Wallbox prüft zuerst die bestehende ChargeVisor-Freigabe. Die App erneuert eine abgelaufene Sitzung automatisch. Nach einem Widerruf kann der WALECTRA-Support für dieselbe Installation eine zeitlich begrenzte App-Freigabe erteilen. BLiTZ verwendet dann das noch gespeicherte Sitzungstoken, speichert die neue Sitzung und öffnet **Start** für die zugeordnete Wallbox.
+
+Die Freigabe setzt eine aktivierte BLiTZ-Wallbox und das bisherige Smartphone mit gültigem gespeichertem Nachweis voraus. Der Nachweis stammt aus dem App-Speicher. Wenn ChargeVisor die Freigabe ablehnt, bleibt bei lokaler Verbindung die Bluetooth-Ansicht verfügbar.
+
+Den Backend-Ablauf und die Betriebsprüfung beschreibt das [Support-Runbook für App-Freigaben](https://github.com/mawosned/ChargeVisor-Business-Dev/blob/main/docs/BLITZ-APP-RECONNECT.md).

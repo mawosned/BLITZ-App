@@ -135,13 +135,13 @@ class ConsumerApi {
     }
   }
 
-  Future<String?> assignedChargerId(String serial) async {
+  Future<String?> assignedChargerId(String serial, {bool reconnect = false}) async {
     if (await session() == null) return null;
     final Map<String, dynamic> response;
     try {
       response = await authorized('GET', 'chargers');
     } on ConsumerApiException catch (error) {
-      if (error.status == 401) return null;
+      if (error.status == 401) return reconnect ? _reconnect(serial) : null;
       rethrow;
     }
     for (final item in response['items'] as List) {
@@ -152,6 +152,37 @@ class ConsumerApi {
       }
     }
     return null;
+  }
+
+  Future<String?> _reconnect(String serial) async {
+    final previous = await session();
+    final refreshToken = previous?['refreshToken'];
+    if (refreshToken is! String) return null;
+    final key = 'consumer_reconnect_${serial.toLowerCase()}';
+    var requestSecret = await _storage.read(key: key);
+    if (requestSecret == null) {
+      requestSecret = secret();
+      await _storage.write(key: key, value: requestSecret);
+    }
+
+    final Map<String, dynamic> result;
+    try {
+      result = await request('POST', 'auth/app-reconnect', body: {
+        'serialNumber': serial,
+        'refreshToken': refreshToken,
+        'requestSecret': requestSecret,
+      });
+    } on ConsumerApiException catch (error) {
+      if (const [401, 403, 404].contains(error.status)) return null;
+      rethrow;
+    }
+    final id = result['chargerId'];
+    if (id is! String || id.isEmpty || result['installationId'] is! String) {
+      throw const FormatException('Ungültige Online-Freigabe.');
+    }
+    await saveSession(result);
+    await _storage.delete(key: key);
+    return id;
   }
 
   Future<Map<String, dynamic>> _withOptionalSession(String path,

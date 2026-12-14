@@ -162,7 +162,7 @@ class _BlitzShellState extends State<BlitzShell> {
   Future<String?> openAssignedWallbox(String serial) async {
     final api = ConsumerApi();
     try {
-      final id = await api.assignedChargerId(serial);
+      final id = await api.assignedChargerId(serial, reconnect: true);
       if (!mounted) return null;
       if (id == null) return 'Für dieses Gerät fehlt die Online-Freigabe der Wallbox.';
       return await showCharger(id)

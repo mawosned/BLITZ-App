@@ -158,7 +158,7 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
       String? assigned;
       if (!recoveryPending) {
         try {
-          assigned = await consumer.assignedChargerId(name);
+          assigned = await consumer.assignedChargerId(name, reconnect: true);
         } on Exception {
           // Local network configuration remains available without the cloud.
         }

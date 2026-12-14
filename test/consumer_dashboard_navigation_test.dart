@@ -143,12 +143,14 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   }, skip: !BlitzBuildConfig.blePilot || BlitzBuildConfig.demoOnly);
 
-  for (final revoked in [false, true]) {
-    testWidgets(
-        revoked
-            ? 'Revoked online access leaves the verified local wallbox open'
-            : 'Selecting an assigned BLE result in offline mode opens Start',
-        (tester) async {
+  for (final scenario in [
+    'valid session',
+    'revoked session',
+    'approved reconnect'
+  ]) {
+    final revoked = scenario != 'valid session';
+    final approved = scenario == 'approved reconnect';
+    testWidgets('Opening a known wallbox with $scenario', (tester) async {
       SharedPreferences.setMockInitialValues({
         BlitzDemoStore.firstRunKey: true,
         BlitzDemoStore.offlineModeKey: true,
@@ -170,6 +172,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final ble = _NearbyWallbox();
       final calls = <String>[];
+      var reconnected = false;
       await http.runWithClient(() async {
         final store = BlitzDemoStore();
         final darkMode = ValueNotifier(true);
@@ -188,6 +191,8 @@ void main() {
         if (revoked) {
           await tester.tap(find.text('Wallbox öffnen'));
           await tester.pumpAndSettle();
+        }
+        if (revoked && !approved) {
           expect(find.byType(OfflineChargerScreen), findsOneWidget);
           expect(find.byType(BleProvisioningScreen), findsNothing);
           expect(find.text('Zugang wiederherstellen'), findsNothing);
@@ -199,22 +204,27 @@ void main() {
           expect(ble.connections, 1);
           expect(ble.connected, isTrue);
           expect(store.offlineMode, isTrue);
-          expect(
-              calls, ['/api/blitz/v1/chargers', '/api/blitz/v1/auth/refresh']);
+          expect(calls, [
+            '/api/blitz/v1/chargers',
+            '/api/blitz/v1/auth/refresh',
+            '/api/blitz/v1/auth/app-reconnect',
+          ]);
           await tester.pumpWidget(const SizedBox.shrink());
           return;
         }
 
-        await tester.tap(find.text('Wallbox in der Nähe suchen'));
-        await tester.pump();
-        expect(find.byType(BluetoothSearchPulse), findsOneWidget);
-        ble.finishScan();
-        await tester.pumpAndSettle();
-        expect(find.text('Online öffnen'), findsOneWidget);
-        expect(calls, isEmpty);
-        expect(find.byTooltip('Nur per Bluetooth verbinden'), findsOneWidget);
-        await tester.tap(find.text(_serial));
-        await tester.pumpAndSettle();
+        if (!revoked) {
+          await tester.tap(find.text('Wallbox in der Nähe suchen'));
+          await tester.pump();
+          expect(find.byType(BluetoothSearchPulse), findsOneWidget);
+          ble.finishScan();
+          await tester.pumpAndSettle();
+          expect(find.text('Online öffnen'), findsOneWidget);
+          expect(calls, isEmpty);
+          expect(find.byTooltip('Nur per Bluetooth verbinden'), findsOneWidget);
+          await tester.tap(find.text(_serial));
+          await tester.pumpAndSettle();
+        }
 
         expect(find.byType(OfflineChargerScreen), findsNothing);
         expect(find.byType(BleProvisioningScreen), findsNothing);
@@ -240,9 +250,33 @@ void main() {
                       jsonDecode(req.body), {'refreshToken': 'owner-refresh'});
                   return http.Response('{}', 401);
                 }
-                expect(req.headers['Authorization'], 'Bearer owner-access');
+                if (path == '/api/blitz/v1/auth/app-reconnect') {
+                  expect(req.method, 'POST');
+                  expect(req.headers['Authorization'], isNull);
+                  final request = jsonDecode(req.body) as Map<String, dynamic>;
+                  expect(request['serialNumber'], _serial);
+                  expect(request['refreshToken'], 'owner-refresh');
+                  expect(request['requestSecret'], hasLength(43));
+                  if (!approved) return http.Response('{}', 403);
+                  reconnected = true;
+                  return http.Response(
+                      jsonEncode({
+                        'installationId': 'reconnected-installation',
+                        'accessToken': 'reconnected-access',
+                        'refreshToken': 'reconnected-refresh',
+                        'chargerId': _chargerId,
+                      }),
+                      200);
+                }
+                expect(
+                    req.headers['Authorization'],
+                    reconnected
+                        ? 'Bearer reconnected-access'
+                        : 'Bearer owner-access');
                 expect(req.method, 'GET');
-                if (revoked && path == '/api/blitz/v1/chargers') {
+                if (revoked &&
+                    !reconnected &&
+                    path == '/api/blitz/v1/chargers') {
                   return http.Response('{}', 401);
                 }
                 final body = switch (path) {
