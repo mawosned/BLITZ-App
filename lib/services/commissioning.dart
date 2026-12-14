@@ -17,6 +17,12 @@ class Commissioning {
     required bool Function() active,
     required void Function(String) report,
   }) async {
+    final assigned = await api.assignedChargerId(serial);
+    if (!active()) return null;
+    if (assigned != null) {
+      trace?.call(OcppStep.assigned);
+      return {'status': 'completed', 'chargerId': assigned};
+    }
     final proof = await api.commissioningProof(serial);
     Future<Map<String, dynamic>> finish(String id) async {
       trace?.call(OcppStep.boot);
@@ -54,30 +60,15 @@ class Commissioning {
     final plan = await api.start(serial, deviceKey, proof);
     if (!active()) return null;
     final id = plan['provisioningId'];
-    final data = plan['ocpp'];
     if (plan['serialNumber'] != serial ||
         id is! String ||
-        id.isEmpty ||
-        data is! Map<String, dynamic> ||
-        data['wss'] != true ||
-        data['host'] is! String ||
-        data['port'] is! int ||
-        data['path'] is! String ||
-        data['username'] is! String ||
-        data['password'] is! String) {
+        id.isEmpty) {
       throw const BlePilotException(
           'Die Einrichtung konnte nicht gestartet werden.');
     }
     final OcppBleConfig config;
     try {
-      final user = data['username'] as String;
-      config = OcppBleConfig(
-        host: data['host'] as String,
-        port: data['port'] as int,
-        path: OcppBleConfig.chargeVisorBase(data['path'] as String, user),
-        user: user,
-        password: data['password'] as String,
-      );
+      config = OcppBleConfig.fromChargeVisor(plan['ocpp']);
     } on FormatException {
       throw const BlePilotException(
           'Die Einrichtung konnte nicht gestartet werden.');
@@ -134,6 +125,51 @@ class Commissioning {
     trace?.call(OcppStep.pending);
     report('Die Wallbox ist noch nicht online. Prüfe ihr WLAN oder LAN.');
     return null;
+  }
+
+  Future<String?> recoverAccess({
+    required String serial,
+    required String? code,
+    required Future<bool> Function(OcppBleConfig) matches,
+    required Future<void> Function(OcppBleConfig) write,
+    required bool Function() active,
+  }) async {
+    var pending = await api.pendingRecovery(serial);
+    if (!active()) return null;
+    if (pending == null) {
+      if (code == null || code.isEmpty) {
+        throw const BlePilotException('Gib deinen Wiederherstellungscode ein.');
+      }
+      pending = await api.recover(serial, code);
+    }
+    final chargerId = pending['chargerId'];
+    if (chargerId is! String || chargerId.isEmpty) {
+      throw const BlePilotException('Der Zugang konnte nicht wiederhergestellt werden.');
+    }
+    final OcppBleConfig config;
+    try {
+      config = OcppBleConfig.fromChargeVisor(pending['ocpp']);
+    } on FormatException {
+      throw const BlePilotException('Ungültige Einstellungen für die Wiederherstellung.');
+    } on ArgumentError {
+      throw const BlePilotException('Ungültige Einstellungen für die Wiederherstellung.');
+    }
+    if (!active()) return null;
+    if (!await matches(config)) {
+      if (!active()) return null;
+      try {
+        await write(config);
+      } on BleUnexpectedReplyException {
+        // Confirm by reading the settings back.
+      }
+      if (!active()) return null;
+      if (!await matches(config)) {
+        throw const BlePilotException('Die Wallbox hat die neuen Einstellungen noch nicht bestätigt.');
+      }
+    }
+    await api.restoreRecoveredAccess(pending);
+    await api.clearRecovery(serial);
+    return chargerId;
   }
 
   static bool _verified(Map<String, dynamic> state) =>

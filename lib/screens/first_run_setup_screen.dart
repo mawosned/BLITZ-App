@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/demo_store.dart';
 import '../ui/brand.dart';
+import '../ui/bluetooth_search_pulse.dart';
 import '../config/build_config.dart';
 import 'ble_provisioning_screen.dart';
 import '../services/ble/offline_setup_code.dart';
@@ -20,10 +21,8 @@ class FirstRunSetupScreen extends StatefulWidget {
 
 enum _SetupStep { choice, bluetooth, qr, found, pairing }
 
-class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
-    with SingleTickerProviderStateMixin {
+class _FirstRunSetupScreenState extends State<FirstRunSetupScreen> {
   _SetupStep step = _SetupStep.choice;
-  late final AnimationController pulse;
   Timer? discoveryTimer;
   Timer? pairingTimer;
   bool saving = false;
@@ -57,17 +56,9 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
   }
 
   @override
-  void initState() {
-    super.initState();
-    pulse = AnimationController(vsync: this,
-      duration: const Duration(milliseconds: 1850))..repeat();
-  }
-
-  @override
   void dispose() {
     discoveryTimer?.cancel();
     pairingTimer?.cancel();
-    pulse.dispose();
     super.dispose();
   }
 
@@ -136,38 +127,6 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
             ])),
           const Icon(Icons.arrow_forward_ios_rounded, size: 15),
         ]));
-
-  Widget bluetoothPulse() => SizedBox(
-    height: 232, width: 232,
-    child: AnimatedBuilder(animation: pulse, builder: (context, _) {
-      return Stack(alignment: Alignment.center, children: [
-        for (var i = 2; i >= 0; i--)
-          Container(
-            width: 112 + 116 * ((pulse.value + i / 3) % 1),
-            height: 112 + 116 * ((pulse.value + i / 3) % 1),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: BlitzStyle.mint.withAlpha(
-                (100 * (1 - ((pulse.value + i / 3) % 1))).round())),
-            )),
-        Container(
-          width: 112, height: 112,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: const RadialGradient(colors: [
-              Color(0xFF176A59), Color(0xFF0E302B),
-            ]),
-            border: Border.all(color: BlitzStyle.mint.withAlpha(145),
-              width: 1.3),
-            boxShadow: [BoxShadow(
-              color: BlitzStyle.mint.withAlpha(35),
-              blurRadius: 36, spreadRadius: 3,
-            )]),
-          child: const Icon(Icons.bluetooth_searching,
-            size: 54, color: BlitzStyle.mint)),
-      ]);
-    }),
-  );
 
   Widget header(String title, String subtitle) => Column(children: [
     const BlitzLogo(width: 128),
@@ -240,7 +199,7 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
                     'Bluetooth-Suche läuft …\n'
                     'Deine BLITZ Wallbox sollte eingeschaltet sein.'),
                   const SizedBox(height: 15),
-                  bluetoothPulse(),
+                  const BluetoothSearchPulse(),
                   const SizedBox(height: 6),
                   const Text('Suche nach Geräten in der Nähe …',
                     style: TextStyle(color: BlitzStyle.mint,
