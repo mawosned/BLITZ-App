@@ -204,13 +204,12 @@ class _FirstRunSetupScreenState extends State<FirstRunSetupScreen>
                 if (step == _SetupStep.choice) ...[
                   const SizedBox(height: 22),
                   header('Willkommen bei BLITZ',
-                    'Deine Wallbox. Deine Energie. Deine Kontrolle.\n'
-                    'Verbinde jetzt deine erste BLITZ Wallbox.'),
+                    'Verbinde deine Wallbox.'),
                   const SizedBox(height: 37),
                   if (!BlitzBuildConfig.demoOnly && BlitzBuildConfig.blePilot) ...[
                     methodCard(Icons.bluetooth_searching,
                       'Wallbox über Bluetooth suchen',
-                      'Echte BLITZ Wallbox verbinden und einrichten',
+                      'Eine Wallbox in der Nähe auswählen',
                       () => openConsumerSetup()),
                     const SizedBox(height: 13),
                     methodCard(Icons.qr_code_scanner,

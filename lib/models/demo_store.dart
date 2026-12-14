@@ -148,13 +148,17 @@ class BlitzDemoStore extends ChangeNotifier {
 
   Future<bool> finishConsumerSetup(String id) async {
     await setOfflineMode(false);
-    await restoreLive();
+    if (liveMode) {
+      await _refreshInProgress;
+      if (!liveChargers.any((charger) => charger.id == id)) await refreshLive();
+    } else {
+      await restoreLive();
+    }
     if (!liveMode || !liveChargers.any((c) => c.id == id)) return false;
-    activeChargerId = id;
     firstRunComplete = true;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(firstRunKey, true);
-    notifyListeners();
+    selectCharger(id);
     await refreshLive();
     return true;
   }
@@ -271,7 +275,7 @@ class BlitzDemoStore extends ChangeNotifier {
   List<BlitzCharger> liveChargers = [];
   List<BlitzSession> liveSessions = [];
   Timer? _liveRefresh;
-  bool _refreshBusy = false;
+  Future<void>? _refreshInProgress;
 
   BlitzSession? get lastDemoSessionForActive {
     // The newest session is at the beginning of the demo history.
@@ -520,8 +524,20 @@ class BlitzDemoStore extends ChangeNotifier {
   }
 
   Future<void> refreshLive() async {
-    if (!liveMode && !liveApi.connected || _refreshBusy) return;
-    _refreshBusy = true;
+    if (!liveMode && !liveApi.connected) return;
+    final currentRefresh = _refreshInProgress;
+    if (currentRefresh != null) return currentRefresh;
+
+    final refresh = _refreshLive();
+    _refreshInProgress = refresh;
+    try {
+      await refresh;
+    } finally {
+      _refreshInProgress = null;
+    }
+  }
+
+  Future<void> _refreshLive() async {
     try {
       await _loadLiveData();
       if (liveChargers.isNotEmpty) {
@@ -579,7 +595,6 @@ class BlitzDemoStore extends ChangeNotifier {
       for (final c in liveChargers) { c.online = false; }
       if (!liveMode) rethrow;
     } finally {
-      _refreshBusy = false;
       notifyListeners();
     }
   }
@@ -636,6 +651,7 @@ class BlitzDemoStore extends ChangeNotifier {
       liveDurationSeconds = null;
       livePowerKw = null;
       liveMeasuredAmps = null;
+      liveObservedPhases = null;
       livePhaseCurrents = {};
       liveRequestedAmps = null;
       liveCurrentMessage = null;

@@ -87,14 +87,25 @@ class FlosaBleClient {
   final ValueNotifier<bool> link = ValueNotifier(false);
   // Only metadata is kept in memory; no payloads, names, credentials or keys.
   final ValueNotifier<List<String>> diagnostics = ValueNotifier(const []);
+  static String _lastSupportLog = '';
+  static String get lastSupportLog => _lastSupportLog;
+  static String supportLog(List<String> events) =>
+      'BLiTZ Bluetooth-Diagnose (ohne Nutzdaten)\n${events.join('\n')}';
+
   void _trace(String event) {
     final time = DateTime.now().toIso8601String().substring(11, 19);
     final items = [...diagnostics.value, time + ' · ' + event];
     diagnostics.value = items.length > 50
         ? items.sublist(items.length - 50) : items;
+    _lastSupportLog = supportLog(diagnostics.value);
   }
   void traceOcpp(OcppStep step, {int? httpStatus}) {
     _trace('OCPP · ${step.label}${httpStatus == null ? "" : " (HTTP $httpStatus)"}');
+  }
+  void traceSetupReference(String reference) {
+    if (RegExp(r'^[a-f0-9]{64}$').hasMatch(reference)) {
+      _trace('Einrichtungskennung: $reference');
+    }
   }
   void clearDiagnostics() => diagnostics.value = const [];
   static bool get supported => !kIsWeb &&
@@ -135,6 +146,7 @@ class FlosaBleClient {
 
   Future<FlosaScanResult> scan() async {
     await disconnect();
+    _trace('BLE: Suche gestartet');
     final gen = _generation;
     await _permissions();
     if (gen != _generation) return const FlosaScanResult(candidates: [], otherDevices: [], totalSeen: 0, unnamedCount: 0);
@@ -159,8 +171,10 @@ class FlosaBleClient {
         });
       await done.future;
       final all = found.values.toList()..sort((a, b) => b.rssi.compareTo(a.rssi));
+      final candidates = all.where(candidate).toList();
+      _trace('BLE: ${all.length} Geräte erkannt, ${candidates.length} Wallbox-Kandidaten');
       return FlosaScanResult(
-        candidates: all.where(candidate).toList(),
+        candidates: candidates,
         otherDevices: all.where((device) => !candidate(device)).toList(),
         totalSeen: all.length,
         unnamedCount: all.where((device) => device.name.trim().isEmpty).length,
@@ -294,8 +308,8 @@ class FlosaBleClient {
     if (writeSize > _mtu - 3) {
       _trace('BLE: cmd=' + request['cmd'].toString() +
           ' Paket zu groß (' + bytes.length.toString() + ' Bytes; MTU ' + _mtu.toString() + ')');
-      throw const BlePilotException('BLE-Paket zu groß für die ausgehandelte MTU. '
-          'Flosa muss das Verfahren für lange Nachrichten bestätigen.');
+      throw const BlePilotException(
+          'Die Wallbox kann diese Einstellungen nicht per Bluetooth empfangen.');
     }
     final pending = Completer<Map<String, dynamic>>();
     final generation = _generation;
