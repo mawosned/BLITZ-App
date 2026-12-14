@@ -159,18 +159,26 @@ class _BlitzShellState extends State<BlitzShell> {
     if (mounted && activated == true) switchTab(0);
   }
 
-  Future<String?> openAssignedWallbox(String serial) async {
+  Future<OnlineWallboxResult> openAssignedWallbox(String serial) async {
     final api = ConsumerApi();
     try {
       final id = await api.assignedChargerId(serial, reconnect: true);
-      if (!mounted) return null;
-      if (id == null) return 'Für dieses Gerät fehlt die Online-Freigabe der Wallbox.';
-      return await showCharger(id)
-          ? null : 'Start konnte nicht geladen werden. Versuche es erneut.';
+      if (!mounted) return (error: null, reference: null);
+      if (id == null) {
+        return (
+          error: 'Für dieses Gerät fehlt die Online-Freigabe der Wallbox.',
+          reference: await api.reconnectReference(serial),
+        );
+      }
+      final ready = await showCharger(id);
+      return (
+        error: ready ? null : 'Start konnte nicht geladen werden. Versuche es erneut.',
+        reference: null,
+      );
     } on ConsumerApiException catch (error) {
-      return error.message;
+      return (error: error.message, reference: null);
     } on Exception {
-      return 'ChargeVisor ist gerade nicht erreichbar.';
+      return (error: 'ChargeVisor ist gerade nicht erreichbar.', reference: null);
     } finally {
       api.dispose();
     }

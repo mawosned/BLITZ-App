@@ -136,41 +136,51 @@ class ConsumerApi {
   }
 
   Future<String?> assignedChargerId(String serial, {bool reconnect = false}) async {
-    if (await session() == null) return null;
-    final Map<String, dynamic> response;
-    try {
-      response = await authorized('GET', 'chargers');
-    } on ConsumerApiException catch (error) {
-      if (error.status == 401) return reconnect ? _reconnect(serial) : null;
-      rethrow;
+    Map<String, dynamic>? response;
+    if (await session() != null) {
+      try {
+        response = await authorized('GET', 'chargers');
+      } on ConsumerApiException catch (error) {
+        if (error.status != 401) rethrow;
+      }
     }
-    for (final item in response['items'] as List) {
+    for (final item in (response?['items'] as List?) ?? const []) {
       if (item is Map &&
           item['serialNumber']?.toString().toLowerCase() == serial.toLowerCase() &&
           item['id'] is String) {
         return item['id'] as String;
       }
     }
-    return null;
+    return reconnect ? _reconnect(serial, hasActiveSession: response != null) : null;
   }
 
-  Future<String?> _reconnect(String serial) async {
-    final previous = await session();
-    final refreshToken = previous?['refreshToken'];
-    if (refreshToken is! String) return null;
-    final key = 'consumer_reconnect_${serial.toLowerCase()}';
+  String _reconnectKey(String serial) => 'consumer_reconnect_${serial.toLowerCase()}';
+
+  Future<String> _reconnectSecret(String serial) async {
+    final key = _reconnectKey(serial);
     var requestSecret = await _storage.read(key: key);
     if (requestSecret == null) {
       requestSecret = secret();
       await _storage.write(key: key, value: requestSecret);
     }
+    return requestSecret;
+  }
 
+  Future<String> reconnectReference(String serial) async {
+    final proof = await _reconnectSecret(serial);
+    return sha256.convert(utf8.encode('blitz-app-reconnect-v1/${serial.toLowerCase()}/$proof')).toString();
+  }
+
+  Future<String?> _reconnect(String serial, {required bool hasActiveSession}) async {
+    final previous = await session();
+    final bearer = hasActiveSession ? (previous?['accessToken'] as String?) : null;
+    final refreshToken = bearer == null ? (previous?['refreshToken']) : null;
     final Map<String, dynamic> result;
     try {
-      result = await request('POST', 'auth/app-reconnect', body: {
+      result = await request('POST', 'auth/app-reconnect', bearer: bearer, body: {
         'serialNumber': serial,
-        'refreshToken': refreshToken,
-        'requestSecret': requestSecret,
+        if (refreshToken is String) 'refreshToken': refreshToken,
+        'requestSecret': await _reconnectSecret(serial),
       });
     } on ConsumerApiException catch (error) {
       if (const [401, 403, 404].contains(error.status)) return null;
@@ -180,8 +190,12 @@ class ConsumerApi {
     if (id is! String || id.isEmpty || result['installationId'] is! String) {
       throw const FormatException('Ungültige Online-Freigabe.');
     }
-    await saveSession(result);
-    await _storage.delete(key: key);
+    if (result['accessToken'] != null) {
+      await saveSession(result);
+    } else if (bearer == null || result['installationId'] != previous?['installationId']) {
+      throw const FormatException('Ungültige Online-Freigabe.');
+    }
+    await _storage.delete(key: _reconnectKey(serial));
     return id;
   }
 
