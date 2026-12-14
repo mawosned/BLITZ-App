@@ -4,6 +4,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:blitz_app/main.dart';
 import 'package:blitz_app/ui/brand.dart';
+import 'package:blitz_app/ui/bluetooth_search_pulse.dart';
 import 'package:blitz_app/screens/history_screen.dart';
 import 'package:blitz_app/screens/chargers_screen.dart';
 import 'package:blitz_app/screens/onboarding_screen.dart';
@@ -72,6 +73,7 @@ void main() {
     await tester.tap(find.text('Über Bluetooth suchen'));
     await tester.pump();
     expect(find.text('Wallbox wird gesucht'), findsOneWidget);
+    expect(find.byType(BluetoothSearchPulse), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
     await tester.pump();
     expect(find.text('BLITZ gefunden!'), findsOneWidget);

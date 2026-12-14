@@ -30,6 +30,84 @@ void main() {
     api.dispose();
   });
 
+  test('an assigned wallbox opens without new provisioning or a BLE write', () async {
+    final api = ConsumerApi(client: MockClient((req) async {
+      expect(req.method, 'GET');
+      expect(req.url.path, endsWith('/chargers'));
+      expect(req.headers['Authorization'], 'Bearer owner-access');
+      return http.Response(jsonEncode({'items': [
+        {'serialNumber': serial.toUpperCase(), 'id': 'existing-charger'},
+      ]}), 200);
+    }));
+    addTearDown(api.dispose);
+    await api.saveSession({'accessToken': 'owner-access', 'refreshToken': 'owner-refresh'});
+
+    final result = await Commissioning(api).connect(
+      serial: serial,
+      deviceKey: null,
+      matches: (_) async => fail('Existing access must not read the OCPP configuration.'),
+      write: (_) async => fail('Existing access must not change the OCPP configuration.'),
+      active: () => true,
+      report: (_) {},
+    );
+
+    expect(result, {'status': 'completed', 'chargerId': 'existing-charger'});
+    expect(await api.pendingId(serial), isNull);
+  });
+
+  test('recovery resumes after a disconnected write without rotating credentials again', () async {
+    var recoveries = 0;
+    final api = ConsumerApi(client: MockClient((req) async {
+      if (req.url.path.endsWith('/auth/refresh') || req.headers['Authorization'] != null) {
+        return http.Response('{}', 401);
+      }
+      expect(req.url.path, endsWith('/devices/recover'));
+      expect(req.method, 'POST');
+      expect(jsonDecode(req.body), {'serialNumber': serial, 'recoveryCode': code});
+      recoveries++;
+      return http.Response(jsonEncode({
+        'installationId': 'recovered-installation',
+        'accessToken': 'recovered-access',
+        'refreshToken': 'recovered-refresh',
+        'chargerId': 'recovered-charger',
+        'recoveryCode': 'new-recovery-code',
+        'ocpp': {
+          'host': 'example.test', 'port': 443, 'path': '/ocpp/fixture',
+          'username': 'fixture', 'password': 'updated-password', 'wss': true,
+        },
+      }), 200);
+    }));
+    addTearDown(api.dispose);
+    await api.saveSession({
+      'installationId': 'revoked-installation',
+      'accessToken': 'revoked-access', 'refreshToken': 'revoked-refresh',
+    });
+    final commissioning = Commissioning(api);
+
+    await expectLater(commissioning.recoverAccess(
+      serial: serial, code: code, matches: (_) async => false,
+      write: (_) async => throw const BlePilotException('Verbindung getrennt.'),
+      active: () => true,
+    ), throwsA(isA<BlePilotException>()));
+    expect(await api.pendingRecovery(serial), isNotNull);
+
+    var written = false;
+    final id = await commissioning.recoverAccess(
+      serial: serial, code: null, matches: (_) async => written,
+      write: (config) async {
+        expect(config.password, 'updated-password');
+        expect(config.path, 'ocpp');
+        written = true;
+      },
+      active: () => true,
+    );
+    expect(id, 'recovered-charger');
+    expect(recoveries, 1);
+    expect(await api.pendingRecovery(serial), isNull);
+    expect((await api.session())?['installationId'], 'recovered-installation');
+    expect(await api.recoveryCode('recovered-charger'), 'new-recovery-code');
+  });
+
   for (final mode in [
     'disconnect',
     'cmd0',

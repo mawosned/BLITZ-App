@@ -71,6 +71,23 @@ class FlosaProtocol {
 }
 
 class OcppBleConfig {
+  factory OcppBleConfig.fromChargeVisor(Object? data) {
+    if (data is! Map<String, dynamic> ||
+        data['host'] is! String || data['port'] is! int ||
+        data['path'] is! String || data['username'] is! String ||
+        data['password'] is! String || data['wss'] != true) {
+      throw const FormatException('Ungültige ChargeVisor-Konfiguration.');
+    }
+    final user = data['username'] as String;
+    return OcppBleConfig(
+      host: data['host'] as String,
+      port: data['port'] as int,
+      path: chargeVisorBase(data['path'] as String, user),
+      user: user,
+      password: data['password'] as String,
+    );
+  }
+
   // YclCharge assembles the URL from /<base>/<user>. Keep the full
   // ChargeVisor endpoint for validation only. Sign the actual BLE fields.
   static String chargeVisorBase(String endpoint, String identity) {

@@ -10,6 +10,7 @@ import '../services/ble/flosa_protocol.dart';
 import '../services/ble/offline_setup_code.dart';
 import '../services/commissioning.dart';
 import '../services/consumer_api.dart';
+import '../ui/bluetooth_search_pulse.dart';
 import '../ui/brand.dart';
 
 class BleProvisioningScreen extends StatefulWidget {
@@ -35,6 +36,9 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
   bool error = false;
   bool useWifi = true;
   bool setupStarted = false;
+  bool scanning = false;
+  bool recoverySuggested = false;
+  bool recoveryPending = false;
   String status = '';
   String? get serial {
     final name = device?.name.trim().toLowerCase() ?? '';
@@ -114,20 +118,26 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
       device = null;
       network = null;
       setupStarted = false;
-      status = 'Wallboxen werden gesucht …';
+      recoverySuggested = false;
+      recoveryPending = false;
+      scanning = true;
+      status = '';
     });
-    final result = await client.scan();
-    if (!mounted) return;
-    final expected = widget.setupCode?.serial;
-    setState(() {
-      devices = result.candidates
-          .where((candidate) =>
-              expected == null ||
-              candidate.name.trim().toLowerCase() == 'ble_$expected')
-          .toList();
-      status =
-          devices.isEmpty ? 'Keine Wallbox gefunden.' : 'Wähle deine Wallbox.';
-    });
+    try {
+      final result = await client.scan();
+      if (!mounted) return;
+      final expected = widget.setupCode?.serial;
+      setState(() {
+        devices = result.candidates
+            .where((candidate) =>
+                expected == null ||
+                candidate.name.trim().toLowerCase() == 'ble_$expected')
+            .toList();
+        status = devices.isEmpty ? 'Keine Wallbox gefunden.' : '';
+      });
+    } finally {
+      if (mounted) setState(() => scanning = false);
+    }
   }
 
   Future<void> connect(DiscoveredDevice selected) async {
@@ -137,8 +147,29 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
       wifiPassword.clear();
       network = null;
       setupStarted = false;
+      recoverySuggested = false;
+      recoveryPending = false;
     }
     device = selected;
+    final name = serial;
+    if (name != null && !BlitzBuildConfig.demoOnly) {
+      showStatus('Zugang zur Wallbox wird geprüft …');
+      recoveryPending = await consumer.pendingRecovery(name) != null;
+      String? assigned;
+      if (!recoveryPending) {
+        try {
+          assigned = await consumer.assignedChargerId(name);
+        } on Exception {
+          // Local network configuration remains available without the cloud.
+        }
+      }
+      if (!mounted) return;
+      if (assigned != null) {
+        client.traceOcpp(OcppStep.assigned);
+        Navigator.of(context).pop(assigned);
+        return;
+      }
+    }
     showStatus('Bluetooth-Verbindung wird aufgebaut …');
     await client.connect(selected);
     final saved = await OfflineSetupCredentials().read();
@@ -201,6 +232,10 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
       throw const BlePilotException(
           'Der Einrichtungscode gehört zu einer anderen Wallbox.');
     }
+    if (recoveryPending) {
+      await recover();
+      return;
+    }
     setupStarted = true;
     final Map<String, dynamic>? result;
     try {
@@ -221,6 +256,7 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
         } catch (_) {
           // Keep the original error if the local reference is unavailable.
         }
+        if (mounted) setState(() => recoverySuggested = true);
       }
       rethrow;
     } catch (_) {
@@ -239,6 +275,75 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
       // The session and recovery code have already been saved.
     }
     if (mounted) Navigator.of(context).pop(chargerId);
+  }
+
+  Future<String?> askForRecoveryCode() async {
+    String code = '';
+    return showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Zugang wiederherstellen'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text(
+                'Verbinde deine bereits eingerichtete Wallbox mit diesem Smartphone.'),
+            const SizedBox(height: 12),
+            TextField(
+              autofocus: true,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration:
+                  const InputDecoration(labelText: 'Wiederherstellungscode'),
+              onChanged: (value) =>
+                  update(() => code = value.replaceAll(RegExp(r'\s+'), '')),
+            ),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Abbrechen')),
+            FilledButton(
+              onPressed:
+                  code.isEmpty ? null : () => Navigator.pop(context, code),
+              child: const Text('Wiederherstellen'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> recover() async {
+    final name = serial;
+    if (name == null || !client.connected || keyInput.text.isEmpty) {
+      throw const BlePilotException(
+          'Verbinde die Wallbox und gib den Geräteschlüssel ein.');
+    }
+    final code = recoveryPending ? null : await askForRecoveryCode();
+    if (!mounted || (!recoveryPending && code == null)) return;
+    showStatus('Zugang wird wiederhergestellt …');
+    await client.network(protocol());
+    if (!mounted) return;
+    String? chargerId;
+    try {
+      chargerId = await Commissioning(consumer).recoverAccess(
+        serial: name,
+        code: code,
+        matches: (config) => client.verifyOcpp(protocol(), config),
+        write: (config) => client.writeOcpp(protocol(), config),
+        active: () => mounted,
+      );
+    } finally {
+      if (mounted) {
+        final pending = await consumer.pendingRecovery(name) != null;
+        if (mounted) setState(() => recoveryPending = pending);
+      }
+    }
+    if (mounted && chargerId != null) {
+      client.traceOcpp(OcppStep.recovered);
+      Navigator.of(context).pop(chargerId);
+    }
   }
 
   Widget action(
@@ -305,19 +410,45 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
           if (!FlosaBleClient.supported)
             const BNotice('Bluetooth ist auf diesem Gerät nicht verfügbar.',
                 warning: true),
-          action('Wallbox suchen', scan,
-              enabled: FlosaBleClient.supported,
-              icon: Icons.bluetooth_searching),
-          for (final found in devices)
-            ListTile(
-              enabled: !busy,
-              leading: const Icon(Icons.ev_station_outlined),
-              title: Text(deviceLabel(found)),
-              trailing: device?.id == found.id && linked
-                  ? const Icon(Icons.check_circle, color: BlitzStyle.mint)
-                  : const Icon(Icons.chevron_right),
-              onTap: busy ? null : () => run(() => connect(found)),
-            ),
+          if (scanning) ...[
+            const SizedBox(height: 16),
+            const Center(child: BluetoothSearchPulse()),
+            const SizedBox(height: 8),
+            const Center(
+                child: Text('Wallbox wird gesucht …',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+            const SizedBox(height: 20),
+          ] else ...[
+            action(devices.isEmpty ? 'Wallbox suchen' : 'Erneut suchen', scan,
+                enabled: FlosaBleClient.supported,
+                icon: Icons.bluetooth_searching,
+                filled: devices.isEmpty),
+            if (devices.isNotEmpty)
+              BHeading(devices.length == 1
+                  ? 'Wallbox gefunden'
+                  : 'Wallboxen gefunden'),
+            for (final found in devices)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: BCard(
+                  glow: device?.id == found.id,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  child: ListTile(
+                    enabled: !busy,
+                    leading: const Icon(Icons.ev_station_outlined,
+                        color: BlitzStyle.mint),
+                    title: Text(deviceLabel(found),
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    trailing: device?.id == found.id && linked
+                        ? const Icon(Icons.check_circle, color: BlitzStyle.mint)
+                        : const Icon(Icons.chevron_right),
+                    onTap: busy ? null : () => run(() => connect(found)),
+                  ),
+                ),
+              ),
+          ],
           if (device != null) ...[
             const Divider(),
             if (widget.setupCode == null)
@@ -344,21 +475,32 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                     filled: false,
                     enabled: canConfigure && ssid.text.isNotEmpty,
                     icon: Icons.wifi),
-              ] else
+              ] else if (observed?.type != 0)
                 const BNotice(
                     'Verbinde die Wallbox per LAN-Kabel mit dem Router.'),
               if (canConfigure && observed == null)
                 action('Netzwerk prüfen', readNetwork, filled: false),
-              if (!BlitzBuildConfig.demoOnly)
+              if (!BlitzBuildConfig.demoOnly &&
+                  !recoverySuggested &&
+                  !recoveryPending)
                 action('Wallbox verbinden', () => commission(),
                     enabled: canConfigure),
+              if (!BlitzBuildConfig.demoOnly && serial != null)
+                action(
+                    recoveryPending
+                        ? 'Wiederherstellung fortsetzen'
+                        : 'Zugang wiederherstellen',
+                    recover,
+                    enabled: canConfigure,
+                    icon: Icons.key_outlined,
+                    filled: recoverySuggested || recoveryPending),
             ],
-            if (setupStarted)
+            if (setupStarted && !recoveryPending && !recoverySuggested)
               action(
                   'Verbindungsstatus prüfen', () => commission(checkOnly: true),
                   filled: false),
           ],
-          if (busy) const LinearProgressIndicator(),
+          if (busy && !scanning) const LinearProgressIndicator(),
           if (status.isNotEmpty) BNotice(status, warning: error),
           ExpansionTile(
             title: const Text('Bluetooth-Diagnose'),

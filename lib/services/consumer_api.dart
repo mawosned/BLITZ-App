@@ -15,6 +15,7 @@ class ConsumerApiException implements Exception {
     'WSS_NOT_CONFIGURED' => 'Bei ChargeVisor fehlt die sichere OCPP-Adresse.',
     'BOOT_REQUIRED' => 'Wallbox nicht mehr online. OCPP-Anmeldung erneut prüfen.',
     'PERMISSION_DENIED' => 'Dein Zugang erlaubt diese Aktion nicht.',
+    'RECOVERY_INVALID' => 'Der Wiederherstellungscode passt nicht zu dieser Wallbox.',
     'NO_CAPTURED_TAG' => 'Keine Karte erkannt. Starte das Anlernen erneut.',
     'LEARN_NOT_FOUND' => 'Das Anlernen ist abgelaufen. Starte es erneut.',
     'INVALID_RFID' => 'Prüfe Kartenname und Nutzername.',
@@ -134,6 +135,37 @@ class ConsumerApi {
     }
   }
 
+  Future<String?> assignedChargerId(String serial) async {
+    if (await session() == null) return null;
+    final Map<String, dynamic> response;
+    try {
+      response = await authorized('GET', 'chargers');
+    } on ConsumerApiException catch (error) {
+      if (error.status == 401) return null;
+      rethrow;
+    }
+    for (final item in response['items'] as List) {
+      if (item is Map &&
+          item['serialNumber']?.toString().toLowerCase() == serial.toLowerCase() &&
+          item['id'] is String) {
+        return item['id'] as String;
+      }
+    }
+    return null;
+  }
+
+  Future<Map<String, dynamic>> _withOptionalSession(String path,
+      Map<String, dynamic> body) async {
+    if (await session() != null) {
+      try {
+        return await authorized('POST', path, body: body);
+      } on ConsumerApiException catch (error) {
+        if (error.status != 401) rethrow;
+      }
+    }
+    return request('POST', path, body: body);
+  }
+
   Future<String> phoneFingerprint(String serial) async =>
       sha256.convert(utf8.encode(await commissioningProof(serial))).toString();
 
@@ -147,12 +179,11 @@ class ConsumerApi {
 
   Future<Map<String, dynamic>> start(String serial, String deviceKey,
       String proof) async {
-    final existing = await session();
-    final body = {'serialNumber': serial, 'deviceProof': deviceProof(serial, deviceKey, proof),
-        'provisioningSecret': proof};
-    return existing == null
-        ? request('POST', 'provisioning/start', body: body)
-        : authorized('POST', 'provisioning/start', body: body);
+    return _withOptionalSession('provisioning/start', {
+      'serialNumber': serial,
+      'deviceProof': deviceProof(serial, deviceKey, proof),
+      'provisioningSecret': proof,
+    });
   }
 
   Future<Map<String, dynamic>> status(String id, String proof) =>
@@ -173,6 +204,38 @@ class ConsumerApi {
 
   Future<String?> recoveryCode(String chargerId) =>
       _storage.read(key: 'consumer_recovery_$chargerId');
+
+  Future<Map<String, dynamic>?> pendingRecovery(String serial) async {
+    final value = await _storage.read(key: 'consumer_recovery_pending_$serial');
+    return value == null ? null : jsonDecode(value) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> recover(String serial, String code) async {
+    final result = await _withOptionalSession('devices/recover', {
+      'serialNumber': serial,
+      'recoveryCode': code,
+    });
+    // Keep the new credentials if Bluetooth disconnects after ownership recovery.
+    await _storage.write(key: 'consumer_recovery_pending_$serial',
+      value: jsonEncode(result));
+    return result;
+  }
+
+  Future<void> restoreRecoveredAccess(Map<String, dynamic> result) async {
+    final current = await session();
+    if (result['accessToken'] != null &&
+        current?['installationId'] != result['installationId']) {
+      await saveSession(result);
+    }
+    final chargerId = result['chargerId'];
+    final code = result['recoveryCode'];
+    if (chargerId is String && code is String) {
+      await _storage.write(key: 'consumer_recovery_$chargerId', value: code);
+    }
+  }
+
+  Future<void> clearRecovery(String serial) =>
+      _storage.delete(key: 'consumer_recovery_pending_$serial');
 
   Future<String?> pendingId(String serial) =>
       _storage.read(key: 'consumer_id_$serial');

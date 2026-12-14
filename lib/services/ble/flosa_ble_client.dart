@@ -36,6 +36,8 @@ class FlosaScanResult {
   final int totalSeen, unnamedCount;
 }
 enum OcppStep {
+  assigned('Vorhandene Wallbox geöffnet'),
+  recovered('Zugang wiederhergestellt'),
   status('Verbindungsstatus abrufen'),
   start('Zugangsdaten anfordern'),
   ready('Ziel geprüft, Basispfad ohne ID'),
