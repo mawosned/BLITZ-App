@@ -143,95 +143,129 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   }, skip: !BlitzBuildConfig.blePilot || BlitzBuildConfig.demoOnly);
 
-  testWidgets('selecting an assigned BLE result in offline mode opens Start',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({
-      BlitzDemoStore.firstRunKey: true,
-      BlitzDemoStore.offlineModeKey: true,
-    });
-    FlutterSecureStorage.setMockInitialValues({
-      'blitz_ble_serial_v1': _serial,
-      'blitz_ble_credential_v1': 'fixture-ble-key',
-      'consumer_session_v1': jsonEncode({
-        'accessToken': 'owner-access',
-        'refreshToken': 'owner-refresh',
-      }),
-    });
-    final previousBlePlatform = ReactiveBlePlatform.instance;
-    ReactiveBlePlatform.instance = _NoHardwareBle();
-    addTearDown(() => ReactiveBlePlatform.instance = previousBlePlatform);
-    tester.view.physicalSize = const Size(430, 920);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final ble = _NearbyWallbox();
-    final calls = <String>[];
-    await http.runWithClient(() async {
-      final store = BlitzDemoStore();
-      final darkMode = ValueNotifier(true);
-      addTearDown(store.dispose);
-      addTearDown(darkMode.dispose);
-      await tester.pumpWidget(MaterialApp(
-        home:
-            BlitzShell(store: store, darkMode: darkMode, offlineBleClient: ble),
-      ));
-      await tester.pump(const Duration(seconds: 2));
-      await tester.pumpAndSettle();
-      expect(find.byType(OfflineChargerScreen), findsOneWidget);
-      expect(find.text('Gerätezugriff bestätigt'), findsOneWidget);
-      expect(calls, isEmpty);
+  for (final revoked in [false, true]) {
+    testWidgets(
+        revoked
+            ? 'Revoked online access leaves the verified local wallbox open'
+            : 'Selecting an assigned BLE result in offline mode opens Start',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({
+        BlitzDemoStore.firstRunKey: true,
+        BlitzDemoStore.offlineModeKey: true,
+      });
+      FlutterSecureStorage.setMockInitialValues({
+        'blitz_ble_serial_v1': _serial,
+        'blitz_ble_credential_v1': 'fixture-ble-key',
+        'consumer_session_v1': jsonEncode({
+          'accessToken': 'owner-access',
+          'refreshToken': 'owner-refresh',
+        }),
+      });
+      final previousBlePlatform = ReactiveBlePlatform.instance;
+      ReactiveBlePlatform.instance = _NoHardwareBle();
+      addTearDown(() => ReactiveBlePlatform.instance = previousBlePlatform);
+      tester.view.physicalSize = const Size(430, 920);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final ble = _NearbyWallbox();
+      final calls = <String>[];
+      await http.runWithClient(() async {
+        final store = BlitzDemoStore();
+        final darkMode = ValueNotifier(true);
+        addTearDown(store.dispose);
+        addTearDown(darkMode.dispose);
+        await tester.pumpWidget(MaterialApp(
+          home: BlitzShell(
+              store: store, darkMode: darkMode, offlineBleClient: ble),
+        ));
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        expect(find.byType(OfflineChargerScreen), findsOneWidget);
+        expect(find.text('Gerätezugriff bestätigt'), findsOneWidget);
+        expect(calls, isEmpty);
 
-      await tester.tap(find.text('Wallbox in der Nähe suchen'));
-      await tester.pump();
-      expect(find.byType(BluetoothSearchPulse), findsOneWidget);
-      ble.finishScan();
-      await tester.pumpAndSettle();
-      expect(find.text('Online öffnen'), findsOneWidget);
-      expect(calls, isEmpty);
-      expect(find.byTooltip('Nur per Bluetooth verbinden'), findsOneWidget);
-      await tester.tap(find.text(_serial));
-      await tester.pumpAndSettle();
+        if (revoked) {
+          await tester.tap(find.text('Wallbox öffnen'));
+          await tester.pumpAndSettle();
+          expect(find.byType(OfflineChargerScreen), findsOneWidget);
+          expect(find.byType(BleProvisioningScreen), findsNothing);
+          expect(find.text('Zugang wiederherstellen'), findsNothing);
+          expect(
+              find.text(
+                  'Für dieses Gerät fehlt die Online-Freigabe der Wallbox.'),
+              findsOneWidget);
+          expect(find.text('Gerätezugriff bestätigt'), findsOneWidget);
+          expect(ble.connections, 1);
+          expect(ble.connected, isTrue);
+          expect(store.offlineMode, isTrue);
+          expect(
+              calls, ['/api/blitz/v1/chargers', '/api/blitz/v1/auth/refresh']);
+          await tester.pumpWidget(const SizedBox.shrink());
+          return;
+        }
 
-      expect(find.byType(OfflineChargerScreen), findsNothing);
-      expect(find.byType(BleProvisioningScreen), findsNothing);
-      expect(
-          find.descendant(
-            of: find.byType(DashboardScreen),
-            matching: find.text('Eigene Wallbox'),
-          ),
-          findsOneWidget);
-      expect(store.activeChargerId, _chargerId);
-      expect(ble.connections, 1);
-      expect(store.offlineMode, isFalse);
-      expect(calls, contains('/api/blitz/v1/chargers'));
-      await store.setOfflineMode(true);
-      await tester.pumpWidget(const SizedBox.shrink());
+        await tester.tap(find.text('Wallbox in der Nähe suchen'));
+        await tester.pump();
+        expect(find.byType(BluetoothSearchPulse), findsOneWidget);
+        ble.finishScan();
+        await tester.pumpAndSettle();
+        expect(find.text('Online öffnen'), findsOneWidget);
+        expect(calls, isEmpty);
+        expect(find.byTooltip('Nur per Bluetooth verbinden'), findsOneWidget);
+        await tester.tap(find.text(_serial));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(OfflineChargerScreen), findsNothing);
+        expect(find.byType(BleProvisioningScreen), findsNothing);
+        expect(
+            find.descendant(
+              of: find.byType(DashboardScreen),
+              matching: find.text('Eigene Wallbox'),
+            ),
+            findsOneWidget);
+        expect(store.activeChargerId, _chargerId);
+        expect(ble.connections, 1);
+        expect(store.offlineMode, isFalse);
+        expect(calls, contains('/api/blitz/v1/chargers'));
+        await store.setOfflineMode(true);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+          () => MockClient((req) async {
+                final path = req.url.path;
+                calls.add(path);
+                if (revoked && path == '/api/blitz/v1/auth/refresh') {
+                  expect(req.method, 'POST');
+                  expect(
+                      jsonDecode(req.body), {'refreshToken': 'owner-refresh'});
+                  return http.Response('{}', 401);
+                }
+                expect(req.headers['Authorization'], 'Bearer owner-access');
+                expect(req.method, 'GET');
+                if (revoked && path == '/api/blitz/v1/chargers') {
+                  return http.Response('{}', 401);
+                }
+                final body = switch (path) {
+                  '/api/blitz/v1/chargers' => {
+                      'items': [
+                        {
+                          'id': _chargerId,
+                          'serialNumber': _serial,
+                          'name': 'Eigene Wallbox',
+                          'maxPowerW': 11000,
+                          'installationLimitA': 16,
+                          'online': true,
+                        }
+                      ]
+                    },
+                  '/api/blitz/v1/sessions' => {'items': []},
+                  '/api/blitz/v1/chargers/$_chargerId/live' => {'online': true},
+                  _ => fail('Unexpected API call: $path'),
+                };
+                return http.Response(jsonEncode(body), 200);
+              }));
     },
-        () => MockClient((req) async {
-              expect(req.headers['Authorization'], 'Bearer owner-access');
-              expect(req.method, 'GET');
-              final path = req.url.path;
-              calls.add(path);
-              final body = switch (path) {
-                '/api/blitz/v1/chargers' => {
-                    'items': [
-                      {
-                        'id': _chargerId,
-                        'serialNumber': _serial,
-                        'name': 'Eigene Wallbox',
-                        'maxPowerW': 11000,
-                        'installationLimitA': 16,
-                        'online': true,
-                      }
-                    ]
-                  },
-                '/api/blitz/v1/sessions' => {'items': []},
-                '/api/blitz/v1/chargers/$_chargerId/live' => {'online': true},
-                _ => fail('Unexpected API call: $path'),
-              };
-              return http.Response(jsonEncode(body), 200);
-            }));
-  },
-      variant: const TargetPlatformVariant({TargetPlatform.iOS}),
-      skip: !BlitzBuildConfig.blePilot || BlitzBuildConfig.demoOnly);
+        variant: const TargetPlatformVariant({TargetPlatform.iOS}),
+        skip: !BlitzBuildConfig.blePilot || BlitzBuildConfig.demoOnly);
+  }
 }

@@ -12,7 +12,7 @@ import '../ui/brand.dart';
 class OfflineChargerScreen extends StatefulWidget {
   const OfflineChargerScreen({super.key, this.client, this.onOpenOnline});
   final FlosaBleClient? client;
-  final Future<void> Function(DiscoveredDevice, OfflineSetupCode?)? onOpenOnline;
+  final Future<String?> Function(String serial)? onOpenOnline;
 
   @override
   State<OfflineChargerScreen> createState() => _OfflineChargerScreenState();
@@ -134,9 +134,13 @@ class _OfflineChargerScreenState extends State<OfflineChargerScreen> {
 
   Future<void> _openOnline(DiscoveredDevice device) => _run(() async {
     final open = widget.onOpenOnline;
-    if (open == null) return;
-    await _client.disconnect();
-    if (mounted) await open(device, _matchesSaved(device) ? _code : null);
+    final advertisedName = device.name.trim().toLowerCase();
+    if (open == null || !FlosaBleClient.deviceName(advertisedName)) return;
+    setState(() => _message = 'Online-Zugriff wird geprüft …');
+    final problem = await open(advertisedName.substring(4));
+    if (mounted && problem != null) {
+      setState(() { _message = problem; _error = true; });
+    }
   });
 
   Future<void> _connectLocal(DiscoveredDevice device) async {

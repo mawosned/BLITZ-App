@@ -14,10 +14,9 @@ import '../ui/bluetooth_search_pulse.dart';
 import '../ui/brand.dart';
 
 class BleProvisioningScreen extends StatefulWidget {
-  const BleProvisioningScreen({super.key, this.setupCode, this.nearbyDevice});
+  const BleProvisioningScreen({super.key, this.setupCode});
 
   final OfflineSetupCode? setupCode;
-  final DiscoveredDevice? nearbyDevice;
 
   @override
   State<BleProvisioningScreen> createState() => _BleProvisioningScreenState();
@@ -60,13 +59,6 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
     super.initState();
     keyInput.text = widget.setupCode?.bleKey ?? '';
     client.link.addListener(linkChanged);
-    final nearby = widget.nearbyDevice;
-    if (nearby != null) {
-      device = nearby;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(run(() => connect(nearby)));
-      });
-    }
   }
 
   @override
@@ -160,10 +152,6 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
     }
     device = selected;
     final name = serial;
-    if (name == null && widget.nearbyDevice != null) {
-      throw const BlePilotException(
-          'Die Seriennummer dieser Wallbox wurde über Bluetooth noch nicht empfangen.');
-    }
     if (name != null && !BlitzBuildConfig.demoOnly) {
       showStatus('Zugang zur Wallbox wird geprüft …');
       recoveryPending = await consumer.pendingRecovery(name) != null;
@@ -172,7 +160,6 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
         try {
           assigned = await consumer.assignedChargerId(name);
         } on Exception {
-          if (widget.nearbyDevice != null) rethrow;
           // Local network configuration remains available without the cloud.
         }
       }
@@ -182,7 +169,6 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
         Navigator.of(context).pop(assigned);
         return;
       }
-      if (widget.nearbyDevice != null) recoverySuggested = true;
     }
     showStatus('Bluetooth-Verbindung wird aufgebaut …');
     await client.connect(selected);
@@ -191,9 +177,7 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
     if (keyInput.text.isEmpty && saved != null && saved.serial == serial) {
       keyInput.text = saved.bleKey;
     }
-    showStatus(recoverySuggested && !recoveryPending
-        ? 'Für den Online-Zugriff auf diese Wallbox brauchst du den Wiederherstellungscode.'
-        : 'Bluetooth verbunden.');
+    showStatus('Bluetooth verbunden.');
     if (keyInput.text.isNotEmpty) await readNetwork();
   }
 
@@ -404,7 +388,6 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
   Widget build(BuildContext context) {
     final linked = client.connected;
     final canConfigure = linked && keyInput.text.isNotEmpty;
-    final reopening = widget.nearbyDevice != null;
     final observed = network;
     final networkName = switch (observed?.type) {
       0 => 'LAN',
@@ -422,14 +405,12 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
           child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
         children: [
-          BHeading(reopening ? 'Wallbox öffnen' : 'Wallbox einrichten'),
+          const BHeading('Wallbox einrichten'),
           const SizedBox(height: 12),
           if (!FlosaBleClient.supported)
             const BNotice('Bluetooth ist auf diesem Gerät nicht verfügbar.',
                 warning: true),
-          if (reopening) ...[
-            if (serial != null) Text(serial!),
-          ] else if (scanning) ...[
+          if (scanning) ...[
             const SizedBox(height: 16),
             const Center(child: BluetoothSearchPulse()),
             const SizedBox(height: 8),
@@ -474,11 +455,9 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
               field(keyInput, 'Geräteschlüssel',
                   secret: true, changed: () => network = null),
             if (!linked)
-              action(
-                  reopening ? 'Erneut versuchen' : 'Bluetooth erneut verbinden',
-                  () => connect(device!),
+              action('Bluetooth erneut verbinden', () => connect(device!),
                   icon: Icons.bluetooth_connected),
-            if (linked && !reopening) ...[
+            if (linked) ...[
               const BHeading('Netzwerk'),
               if (networkName != null)
                 BNotice('Netzwerk der Wallbox: $networkName'),
@@ -506,16 +485,16 @@ class _BleProvisioningScreenState extends State<BleProvisioningScreen> {
                   !recoveryPending)
                 action('Wallbox verbinden', () => commission(),
                     enabled: canConfigure),
+              if (!BlitzBuildConfig.demoOnly && serial != null)
+                action(
+                    recoveryPending
+                        ? 'Wiederherstellung fortsetzen'
+                        : 'Zugang wiederherstellen',
+                    recover,
+                    enabled: canConfigure,
+                    icon: Icons.key_outlined,
+                    filled: recoverySuggested || recoveryPending),
             ],
-            if (linked && !BlitzBuildConfig.demoOnly && serial != null)
-              action(
-                  recoveryPending
-                      ? 'Wiederherstellung fortsetzen'
-                      : 'Zugang wiederherstellen',
-                  recover,
-                  enabled: canConfigure,
-                  icon: Icons.key_outlined,
-                  filled: recoverySuggested || recoveryPending),
             if (setupStarted && !recoveryPending && !recoverySuggested)
               action(
                   'Verbindungsstatus prüfen', () => commission(checkOnly: true),
